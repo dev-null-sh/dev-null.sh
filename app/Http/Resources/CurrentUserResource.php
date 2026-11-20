@@ -29,6 +29,7 @@ final class CurrentUserResource extends JsonResource
     public function toArray(Request $request): array
     {
         $user = $request->user();
+        $diamond = $this->diamondPasteisAllowance();
 
         return [
             ...UserResource::make($this->resource)->toArray($request),
@@ -36,6 +37,10 @@ final class CurrentUserResource extends JsonResource
             'pasteis_remaining' => $this->pasteisRemaining(),
             'pasteis_resets_at' => today()->addDay()->toIso8601ZuluString(),
             'pasteis_received' => $this->pasteis_received,
+            'pasteis_diamond_received' => $this->pasteis_diamond_received,
+            'pasteis_frosted_received' => $this->pasteis_frosted_received,
+            'diamond_pasteis_remaining' => $diamond['diamond_remaining'],
+            'diamond_pasteis_resets_at' => $diamond['diamond_resets_at'],
             'preferred_lane' => $this->preferredLane(),
             'automatic_lane' => $this->automaticLane(),
             'sponsors_url' => $this->has_sponsors_listing ? "https://github.com/sponsors/{$this->handle}" : null,
