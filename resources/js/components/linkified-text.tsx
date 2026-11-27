@@ -934,6 +934,17 @@ function withMentions(
     return parts;
 }
 
+/** The brand and pasteis shorthand used in body prose, shared with image captions. */
+export function InlineText({
+    text,
+    pasteisMode = false,
+}: {
+    text: string;
+    pasteisMode?: boolean;
+}) {
+    return <>{withWordmarks(text, 0, pasteisMode)}</>;
+}
+
 export function LinkifiedText({
     text,
     mentions,

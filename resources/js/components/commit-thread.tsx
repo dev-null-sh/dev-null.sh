@@ -81,6 +81,7 @@ import {
 } from '@/hooks/use-deleted-resources';
 import { useEmojiInsertion } from '@/hooks/use-emoji-insertion';
 import { useImageAttachments } from '@/hooks/use-image-attachments';
+import { useImageInsertion } from '@/hooks/use-image-insertion';
 import { focusCommit } from '@/hooks/use-keyboard-shortcuts';
 import { useLeaving } from '@/hooks/use-leaving';
 import { useLinkCard } from '@/hooks/use-link-card';
@@ -98,7 +99,9 @@ import {
     minBodyLength,
 } from '@/lib/commit';
 import { changesSince, readAt } from '@/lib/commit-changes';
+import { openCommitPhoto } from '@/lib/commit-photo';
 import { changeCountLocally, commitStateKey } from '@/lib/commit-state';
+import { referencedImageIndexes } from '@/lib/image-references';
 import { hasModKey } from '@/lib/keyboard';
 import { exactCountTitle, formatCount } from '@/lib/numbers';
 import {
@@ -1474,6 +1477,7 @@ function CommitReply({
     const wasDeleted = useIsCommitDeleted(reply.id);
     const commitNotFound = useCommitNotFound();
     const [isConfirming, setIsConfirming] = useState(false);
+    const [isBodyUnfolded, setIsBodyUnfolded] = useState(false);
     const request = useHttp<Record<string, never>, { deleted: DeletedFlash }>(
         {},
     );
@@ -1663,12 +1667,27 @@ function CommitReply({
                             guildMentions={translation.guildMentions}
                             mentions={reply.mentions}
                             organizationMentions={reply.organization_mentions}
-                            previewSegments={translation.previewSegments}
+                            previewSegments={
+                                translation.feedSegments ??
+                                translation.previewSegments
+                            }
+                            images={reply.images}
+                            onImageOpen={(index) =>
+                                openCommitPhoto(reply, index)
+                            }
+                            onUnfoldChange={setIsBodyUnfolded}
                             className="text-[15px]"
                         />
                     </div>
                     {translation.notice}
-                    <CommitImages commit={reply} />
+                    <CommitImages
+                        commit={reply}
+                        omit={referencedImageIndexes(
+                            isBodyUnfolded
+                                ? translation.segments
+                                : translation.shownSegments,
+                        )}
+                    />
                     {reply.link_preview &&
                         reply.link_preview.url !== hiddenLinkPreviewUrl && (
                             <LinkPreview
@@ -1824,6 +1843,12 @@ function ReplyComposer({
         hidden: preview.isPreviewing,
     });
     const insertEmoji = useEmojiInsertion({
+        body,
+        updateBody,
+        textareaRef,
+        maxLength: maxRawBodyLength,
+    });
+    const { insertImage } = useImageInsertion({
         body,
         updateBody,
         textareaRef,
@@ -2018,6 +2043,7 @@ function ReplyComposer({
                     descriptions={attachments.descriptions}
                     onDescribe={attachments.describe}
                     onRemove={attachments.remove}
+                    onInsertInline={insertImage}
                 />
             )}
             <CommitRulesDialog rules={commitRules} textarea={textareaRef} />

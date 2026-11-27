@@ -4,7 +4,7 @@ import type { MouseEvent, PointerEvent, ReactNode } from 'react';
 import { useCallback, useContext, useRef, useState } from 'react';
 import CommitController from '@/actions/App/Http/Controllers/CommitController';
 import CommitLinkPreviewController from '@/actions/App/Http/Controllers/CommitLinkPreviewController';
-import { FoldedCommitBody } from '@/components/commit-body';
+import { FoldedCommitBody, hasHiddenProse } from '@/components/commit-body';
 import { CommitImages } from '@/components/commit-images';
 import { CommitPastelButton } from '@/components/commit-pastel-button';
 import { CommitPoll } from '@/components/commit-poll';
@@ -54,7 +54,9 @@ import { useNow } from '@/hooks/use-now';
 import { useOwnsCommit } from '@/hooks/use-owns-commit';
 import { clickedCommit } from '@/lib/commit-click';
 import { commitMutationOptions } from '@/lib/commit-mutation-options';
+import { openCommitPhoto } from '@/lib/commit-photo';
 import { measureCommitSize } from '@/lib/commit-size';
+import { referencedImageIndexes } from '@/lib/image-references';
 import {
     authorLaneColor,
     cn,
@@ -152,6 +154,24 @@ export function CommitCard({
     const [deletion, setDeletion] = useState<
         'idle' | 'confirming' | 'deleting'
     >('idle');
+    const [isBodyUnfolded, setIsBodyUnfolded] = useState(false);
+
+    // In a feed, a post stays short even when its text fits: short images travel with it, the rest wait at the foot.
+    const isFeedPreview = isFolded && !isFocused && !isBodyUnfolded;
+    const hasMultipleImages = (commit.images?.length ?? 0) > 1;
+    const isBodyFolded =
+        isFeedPreview &&
+        (translation.feedSegments !== null || hasMultipleImages);
+    const feedPreview = isBodyFolded
+        ? (translation.feedSegments ?? translation.segments)
+        : null;
+    // Image footnotes and faded images do not count as hidden prose, but text cut at an image boundary does.
+    const feedHidesText =
+        translation.previewSegments !== null ||
+        (feedPreview !== null &&
+            hasHiddenProse(feedPreview, translation.segments));
+    const previewInlineImages = referencedImageIndexes(feedPreview ?? []);
+    const bodyInlineImages = referencedImageIndexes(translation.segments);
 
     const hasVisibleReplies =
         (thread.isOpen || thread.isFolding) && !!thread.replies?.length;
@@ -500,10 +520,17 @@ export function CommitCard({
                                     organizationMentions={
                                         commit.organization_mentions
                                     }
-                                    previewSegments={
-                                        isFolded && !isFocused
-                                            ? translation.previewSegments
-                                            : null
+                                    previewSegments={feedPreview}
+                                    canUnfold={feedHidesText}
+                                    onUnfoldChange={setIsBodyUnfolded}
+                                    images={
+                                        showImages ? commit.images : undefined
+                                    }
+                                    onImageOpen={
+                                        showImages
+                                            ? (index) =>
+                                                  openCommitPhoto(commit, index)
+                                            : undefined
                                     }
                                     className={cn(
                                         'mt-0.5',
@@ -514,7 +541,20 @@ export function CommitCard({
                                 />
                             </div>
                             {translation.notice}
-                            {showImages && <CommitImages commit={commit} />}
+                            {showImages && (
+                                <CommitImages
+                                    commit={commit}
+                                    compact={isBodyFolded}
+                                    omit={
+                                        isBodyFolded
+                                            ? previewInlineImages.size > 0
+                                                ? previewInlineImages
+                                                : undefined
+                                            : bodyInlineImages
+                                    }
+                                    lead={previewInlineImages.size === 0}
+                                />
+                            )}
                             {commit.poll && (
                                 <CommitPoll
                                     key={`${commit.poll.id}-${commit.poll.has_voted}-${commit.poll.total_votes}`}

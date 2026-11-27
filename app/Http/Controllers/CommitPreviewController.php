@@ -8,8 +8,8 @@ use App\Http\Requests\CreateCommitPreviewRequest;
 use App\Http\Resources\ShownGuildMentions;
 use App\Queries\MentionedOrganizationsQuery;
 use App\Queries\MentionedUsersQuery;
-use App\Services\CodeSpans;
 use App\Services\EmojiShortcodes;
+use App\Services\ImageReferences;
 use Illuminate\Http\JsonResponse;
 
 final readonly class CommitPreviewController
@@ -21,7 +21,7 @@ final readonly class CommitPreviewController
     public function store(
         CreateCommitPreviewRequest $request,
         EmojiShortcodes $emojiShortcodes,
-        CodeSpans $codeSpans,
+        ImageReferences $imageReferences,
         MentionedUsersQuery $mentionedUsers,
         MentionedOrganizationsQuery $mentionedOrganizations,
     ): JsonResponse {
@@ -30,7 +30,7 @@ final readonly class CommitPreviewController
         $expanded = $emojiShortcodes->replace($body);
 
         return response()->json([
-            'segments' => $codeSpans->highlight($expanded),
+            'segments' => $imageReferences->highlight($expanded),
             'mentions' => $mentions,
             'organization_mentions' => $mentionedOrganizations->get($body, $mentions),
             'guild_mentions' => ShownGuildMentions::get([$expanded], $request->user()),
