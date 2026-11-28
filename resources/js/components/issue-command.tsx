@@ -388,7 +388,11 @@ export function SimilarIssues({ body }: { body: string }) {
                         setIssues(data.issues);
                     }
                 })
-                .catch(() => undefined);
+                .catch(() => {
+                    if (!controller.signal.aborted) {
+                        setIssues([]);
+                    }
+                });
         }, 500);
 
         return () => {

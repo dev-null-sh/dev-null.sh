@@ -65,6 +65,20 @@ test('titles an issue draft as the server does: its first heading, or else its f
     assert.equal(issueTitle('\nDark mode'), '');
 });
 
+test('skips heading-like lines inside fenced code, as the server does', () => {
+    assert.equal(
+        issueTitle(
+            'Android crash\n\n```\n# install dependencies\n```\n\n# Camera upload fails',
+        ),
+        'Camera upload fails',
+    );
+    assert.equal(
+        issueTitle('~~~~\n# not a title\n~~~\n# still code\n~~~~\n# Title'),
+        'Title',
+    );
+    assert.equal(issueTitle('Steps\n```\n# never closed'), 'Steps');
+});
+
 test('cuts the title of an issue draft to the 256 characters GitHub keeps', () => {
     assert.equal(issueTitle('a'.repeat(4000)).length, 256);
 });
