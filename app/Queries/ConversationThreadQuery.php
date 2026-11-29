@@ -178,6 +178,10 @@ final readonly class ConversationThreadQuery
     /**
      * The latest page, the page before a message for scrolling back, or everything after one for polling.
      *
+     * A message may reply to one from before the member's history, when someone who sees more of it answers an older
+     * message. That one is left out, not even its id, as the pinned messages leave it out, unless the org pinned it
+     * for everyone.
+     *
      * @return array{Collection<int, Message>, bool}
      */
     private function page(Conversation $conversation, int $visibleFrom, ?int $after, ?int $before, bool $withPeople = false): array
@@ -189,6 +193,12 @@ final readonly class ConversationThreadQuery
         $messages = $after === null
             ? $query->where('id', '<', $before ?? PHP_INT_MAX)->orderByDesc('id')->limit(self::PAGE + 1)->get()->reverse()->values()
             : $query->where('id', '>', $after)->orderBy('id')->limit(self::PAGE * 2)->get();
+
+        $messages->each(function (Message $message) use ($visibleFrom): void {
+            if ($message->replyTo instanceof Message && $message->replyTo->id <= $visibleFrom && $message->replyTo->pinned_at === null) {
+                $message->unsetRelation('replyTo')->makeHidden('reply_to_id');
+            }
+        });
 
         $hasOlder = $after === null && $messages->count() > self::PAGE;
 
