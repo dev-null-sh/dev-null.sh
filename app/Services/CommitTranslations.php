@@ -143,7 +143,13 @@ final readonly class CommitTranslations
                 default => Locale::getDisplayLanguage($source, 'en'),
             },
             'available' => $source !== $language && $source !== 'und',
-            'translated' => $body === null ? null : resolve(CommitBodies::class)->segments($body),
+            'translated' => $body === null ? null : [
+                ...resolve(CommitBodies::class)->segments($body),
+                'feed_segments' => resolve(FeedBodies::class)->segments(
+                    $body,
+                    $commit->relationLoaded('images') ? $commit->images->all() : null,
+                ),
+            ],
         ];
     }
 }

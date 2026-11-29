@@ -32,6 +32,7 @@ test('to array', function (): void {
             'organization_mentions',
             'body_segments',
             'preview_segments',
+            'feed_segments',
             'is_checking',
         ]);
 });

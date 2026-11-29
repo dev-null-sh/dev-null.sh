@@ -14,6 +14,7 @@ import type { PollDraft } from '@/components/poll-editor';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import { bodySegments, hasCodeBlock } from '@/lib/code';
+import { referencedImageIndexes } from '@/lib/image-references';
 import { hasModKey, useKeyLabels } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
 import type { BodySegment } from '@/types';
@@ -300,6 +301,12 @@ export function ComposerPreviewBody({
     url: string | null;
     className?: string;
 }) {
+    const shownImages = images.map((image, index) => ({
+        id: objectUrlFor(image),
+        url: objectUrlFor(image),
+        description: descriptions[index]?.trim() || null,
+    }));
+
     return (
         <div
             id={preview.previewId}
@@ -317,6 +324,7 @@ export function ComposerPreviewBody({
                     mentions={preview.mentions}
                     organizationMentions={preview.organizationMentions}
                     guildMentions={preview.guildMentions}
+                    images={shownImages}
                     className="text-[15px]"
                 />
             ) : (
@@ -326,11 +334,8 @@ export function ComposerPreviewBody({
             )}
 
             <CommitImages
-                images={images.map((image, index) => ({
-                    id: objectUrlFor(image),
-                    url: objectUrlFor(image),
-                    description: descriptions[index]?.trim() || null,
-                }))}
+                images={shownImages}
+                omit={referencedImageIndexes(preview.segments)}
             />
 
             {url && (

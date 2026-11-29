@@ -1,4 +1,5 @@
 import type { BodySegment } from '@/types';
+import { imageReferences } from './image-references.ts';
 
 // Keep in sync with app/Services/CodeSpans.php: a fenced code block, from a line starting with ``` or more (and maybe
 // a language) to a line that is only as many backticks or more, so a block can hold a shorter fence, or inline code
@@ -134,11 +135,46 @@ export function bodySegments(text: string): BodySegment[] {
         }
     });
 
-    return segments;
+    return imageReferences(segments);
 }
 
 export function hasCodeBlock(segments: BodySegment[]): boolean {
     return segments.some((segment) => segment.type === 'block');
+}
+
+/**
+ * Images are block-level, so a newline immediately after one would add an empty line on top of the block break.
+ * Drop that first newline; later ones stay as the blank lines the author wrote.
+ */
+function withoutImageBoundaryNewlines(segments: BodySegment[]): BodySegment[] {
+    const flattened: BodySegment[] = [];
+    let afterImage = false;
+
+    for (const segment of segments) {
+        if (segment.type !== 'text') {
+            flattened.push(segment);
+            afterImage = segment.type === 'image';
+
+            continue;
+        }
+
+        for (const text of segment.text.split(/(?<=\n)/)) {
+            if (!afterImage) {
+                flattened.push({ type: 'text', text });
+
+                continue;
+            }
+
+            afterImage = false;
+            const trimmed = text.replace(/^\r?\n/, '');
+
+            if (trimmed !== '') {
+                flattened.push({ type: 'text', text: trimmed });
+            }
+        }
+    }
+
+    return flattened;
 }
 
 /**
@@ -151,14 +187,12 @@ export function bodyBlocks(
     let atLineStart = true;
     let quoted = false;
 
-    for (const segment of segments.flatMap((segment): BodySegment[] =>
-        segment.type === 'text'
-            ? segment.text
-                  .split(/(?<=\n)/)
-                  .map((text) => ({ type: 'text', text }))
-            : [segment],
-    )) {
-        if (atLineStart || segment.type === 'block') {
+    for (const segment of withoutImageBoundaryNewlines(segments)) {
+        if (
+            atLineStart ||
+            segment.type === 'block' ||
+            segment.type === 'image'
+        ) {
             quoted = segment.type === 'text' && segment.text.startsWith('>');
         }
 
@@ -182,6 +216,7 @@ export function bodyBlocks(
 
         atLineStart =
             segment.type === 'block' ||
+            segment.type === 'image' ||
             (segment.type === 'text' && segment.text.endsWith('\n'));
     }
 

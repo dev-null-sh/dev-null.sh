@@ -46,6 +46,7 @@ import { StashLabel } from '@/components/stash-label';
 import { Button } from '@/components/ui/button';
 import { useEmojiInsertion } from '@/hooks/use-emoji-insertion';
 import { useImageAttachments } from '@/hooks/use-image-attachments';
+import { useImageInsertion } from '@/hooks/use-image-insertion';
 import { useLinkCard } from '@/hooks/use-link-card';
 import type { UseLinkCardReturn } from '@/hooks/use-link-card';
 import type { UseStashReturn } from '@/hooks/use-stash';
@@ -216,6 +217,12 @@ function CommitComposerBody({
     );
 
     const insertEmoji = useEmojiInsertion({
+        body,
+        updateBody,
+        textareaRef,
+        maxLength: isIssue ? maxBodyLength : maxRawBodyLength,
+    });
+    const { insertImage } = useImageInsertion({
         body,
         updateBody,
         textareaRef,
@@ -409,6 +416,7 @@ function CommitComposerBody({
                             descriptions={attachments.descriptions}
                             onDescribe={attachments.describe}
                             onRemove={attachments.remove}
+                            onInsertInline={insertImage}
                         />
                     )}
                     <InputError
