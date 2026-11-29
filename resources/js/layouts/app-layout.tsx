@@ -1,5 +1,5 @@
 import { Head, usePage, usePoll } from '@inertiajs/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppAside } from '@/components/app-aside';
 import {
     AppNav,
@@ -36,6 +36,7 @@ import { usePageDeletion } from '@/hooks/use-deleted-resources';
 import { useFaviconDot } from '@/hooks/use-favicon-dot';
 import { useFixedPage } from '@/hooks/use-fixed-page';
 import { useKeyboardShortcuts } from '@/hooks/use-keyboard-shortcuts';
+import { useLiveNotificationSound } from '@/hooks/use-live-notification-sound';
 import { useLiveStream } from '@/hooks/use-live-stream';
 import { useNavOpen } from '@/hooks/use-nav-open';
 import { useIsListening } from '@/hooks/use-realtime';
@@ -44,7 +45,15 @@ import { signIn } from '@/lib/auth';
 import { backgroundPollOptions } from '@/lib/background-poll';
 import { isPageGone } from '@/lib/deleted-resources';
 import type { IssueKind } from '@/lib/issue-commands';
+import {
+    liveNotificationPollInterval,
+    shouldPollLiveNotifications,
+} from '@/lib/notification-polling';
 import { userChannel } from '@/lib/realtime';
+import {
+    remoteAlertsEnabled,
+    subscribeRemoteAlerts,
+} from '@/lib/remote-notifications';
 import type { SearchAction } from '@/lib/search-actions';
 import { cn } from '@/lib/utils';
 import type { AppLayoutProps } from '@/types';
@@ -110,13 +119,30 @@ export default function AppLayout({ children }: AppLayoutProps) {
     useTabSlide();
     const unreadMessages = useUnreadMessages();
     useFixedPage(isMessages);
-    useRemoteAlerts(auth.remotes !== null ? (auth.user?.id ?? null) : null);
-    useRemoteUpdates(auth.remotes !== null ? (auth.user?.id ?? null) : null);
+    const userId = auth.user?.id ?? null;
+    useRemoteAlerts(auth.remotes !== null ? userId : null);
+    useRemoteUpdates(auth.remotes !== null ? userId : null);
+    useLiveNotificationSound(
+        auth.latestLiveNotificationId ?? null,
+        userId,
+        auth.liveNotificationsEnabled,
+    );
+    const liveSoundEnabled = useSyncExternalStore(
+        subscribeRemoteAlerts,
+        () => userId !== null && remoteAlertsEnabled(userId, 'live-sound'),
+        () => false,
+    );
     useFaviconDot(auth.unreadNotificationsCount + unreadMessages > 0);
     const isOwnStreamLive = useLiveStream(auth.user) !== null;
     const isHearingCounts = useIsListening(
         auth.user === null ? null : userChannel(auth.user.id),
     );
+    const shouldPollLive = shouldPollLiveNotifications({
+        signedIn: auth.user !== null,
+        liveNotificationsEnabled: auth.liveNotificationsEnabled,
+        liveSoundEnabled,
+        isHearingCounts,
+    });
 
     return (
         <>
@@ -133,6 +159,11 @@ export default function AppLayout({ children }: AppLayoutProps) {
                         component={component}
                         isInbox={component === 'notification/index'}
                         onNotFound={markPageDeleted}
+                    />
+                )}
+                {deletedPage === null && shouldPollLive && (
+                    <LiveNotificationPolling
+                        interval={liveNotificationPollInterval()}
                     />
                 )}
                 <div
@@ -230,6 +261,22 @@ export default function AppLayout({ children }: AppLayoutProps) {
             <NotificationTitle />
         </>
     );
+}
+
+/**
+ * Live broadcasts update the alert ID immediately. Without Reverb, this polls only the sound's own small prop on every
+ * page, including the inbox, instead of waiting for the slower count poll or a navigation.
+ */
+function LiveNotificationPolling({ interval }: { interval: number }) {
+    usePoll(
+        interval,
+        backgroundPollOptions({
+            only: ['auth.latestLiveNotificationId'],
+        }),
+        { mode: 'rest', background: 'throttle' },
+    );
+
+    return null;
 }
 
 function NotificationTitle() {

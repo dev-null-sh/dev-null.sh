@@ -44,6 +44,7 @@ use LogicException;
  * @property-read string|null $lane_color
  * @property-read bool $pasteis_mode
  * @property-read bool $remotes_enabled
+ * @property-read bool $live_notifications_enabled
  * @property-read RemotesFrom $remotes_from
  * @property-read bool $pull_receipts
  * @property-read bool $push_follows
@@ -106,6 +107,7 @@ use LogicException;
     'lane_color',
     'pasteis_mode',
     'remotes_enabled',
+    'live_notifications_enabled',
     'pushSubscriptions',
     'remotes_from',
     'pull_receipts',
@@ -166,6 +168,7 @@ final class User extends Authenticatable
         'show_local_time' => false,
         'pasteis_mode' => false,
         'remotes_enabled' => true,
+        'live_notifications_enabled' => true,
         'remotes_from' => RemotesFrom::Following->value,
         'pull_receipts' => true,
         'push_follows' => true,
@@ -209,6 +212,7 @@ final class User extends Authenticatable
             'lane_color' => 'string',
             'pasteis_mode' => 'boolean',
             'remotes_enabled' => 'boolean',
+            'live_notifications_enabled' => 'boolean',
             'remotes_from' => RemotesFrom::class,
             'pull_receipts' => 'boolean',
             'push_follows' => 'boolean',
@@ -413,7 +417,7 @@ final class User extends Authenticatable
      */
     public function following(): BelongsToMany
     {
-        return $this->belongsToMany(self::class, 'follows', 'follower_id', 'followed_id')->withTimestamps();
+        return $this->belongsToMany(self::class, 'follows', 'follower_id', 'followed_id')->withPivot('notify_live')->withTimestamps();
     }
 
     /**
@@ -421,7 +425,7 @@ final class User extends Authenticatable
      */
     public function followers(): BelongsToMany
     {
-        return $this->belongsToMany(self::class, 'follows', 'followed_id', 'follower_id')->withTimestamps();
+        return $this->belongsToMany(self::class, 'follows', 'followed_id', 'follower_id')->withPivot('notify_live')->withTimestamps();
     }
 
     /**
@@ -564,6 +568,14 @@ final class User extends Authenticatable
     public function isFollowing(self $user): bool
     {
         return $this->following()->newPivotQuery()->where('followed_id', $user->id)->exists();
+    }
+
+    public function isNotifyingLive(self $user): bool
+    {
+        return $this->following()->newPivotQuery()
+            ->where('followed_id', $user->id)
+            ->where('notify_live', true)
+            ->exists();
     }
 
     public function isMuting(self $user): bool

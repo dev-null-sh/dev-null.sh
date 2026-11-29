@@ -158,6 +158,8 @@ use App\Http\Controllers\UserFollowersYouKnowController;
 use App\Http\Controllers\UserFollowingController;
 use App\Http\Controllers\UserLaneController;
 use App\Http\Controllers\UserLiveController;
+use App\Http\Controllers\UserLiveNotificationController;
+use App\Http\Controllers\UserLiveNotificationsController;
 use App\Http\Controllers\UserMuteController;
 use App\Http\Controllers\UserMutualsController;
 use App\Http\Controllers\UserPasteisModeController;
@@ -710,6 +712,8 @@ Route::middleware('auth')->group(function (): void {
 
     Route::put('settings/remotes', [UserRemotesController::class, 'update'])->name('user-remotes.update');
 
+    Route::put('settings/live-notifications', [UserLiveNotificationsController::class, 'update'])->name('user-live-notifications.update');
+
     // User Live...
     Route::put('settings/live', [UserLiveController::class, 'update'])
         ->middleware(PreventPostingInTimeout::class)
@@ -765,6 +769,12 @@ Route::middleware('auth')->group(function (): void {
         ->whereUuid('organization')
         ->middleware('throttle:follows')
         ->name('organization-follow.destroy');
+
+    // User Live Notifications...
+    Route::post('@{user:handle}/live-notification', [UserLiveNotificationController::class, 'store'])
+        ->name('user-live-notification.store');
+    Route::delete('@{user:handle}/live-notification', [UserLiveNotificationController::class, 'destroy'])
+        ->name('user-live-notification.destroy');
 
     // User Mute...
     Route::post('@{user:handle}/mute', [UserMuteController::class, 'store'])

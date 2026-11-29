@@ -186,11 +186,13 @@ final readonly class NotificationGroupsQuery
                     CASE WHEN visible.type = 'starred' THEN 'starred'
                         WHEN visible.type = 'replied' THEN 'replied'
                         WHEN visible.type = 'timed_out' THEN 'timed_out'
+                        WHEN visible.type = 'live_started' THEN 'live'
                         WHEN visible.organization_id IS NOT NULL THEN CONCAT('organization:', visible.organization_id)
                         ELSE 'activity' END AS topic_kind,
                     CASE WHEN visible.type = 'followed' THEN visible.recipient_id
                         WHEN visible.type = 'starred' THEN visible.commit_id
                         WHEN visible.type = 'replied' THEN visible.id
+                        WHEN visible.type = 'live_started' THEN visible.id
                         ELSE COALESCE(ancestry.id, threads.id, visible.id) END AS topic_id,
                     CASE WHEN visible.type = 'followed' THEN DATE(visible.created_at) END AS topic_day
                 FROM visible LEFT JOIN threads ON threads.notification_id = visible.id

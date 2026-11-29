@@ -1,9 +1,18 @@
 import type { VisitOptions } from '@inertiajs/core';
-import { Link, router } from '@inertiajs/react';
-import { Ban, Ellipsis, MessagesSquare, Volume2, VolumeX } from 'lucide-react';
-import { useState } from 'react';
+import { Link, router, usePage } from '@inertiajs/react';
+import {
+    Ban,
+    Ellipsis,
+    MessagesSquare,
+    Radio,
+    RadioOff,
+    Volume2,
+    VolumeX,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import ConversationController from '@/actions/App/Http/Controllers/ConversationController';
 import UserBlockController from '@/actions/App/Http/Controllers/UserBlockController';
+import UserLiveNotificationController from '@/actions/App/Http/Controllers/UserLiveNotificationController';
 import UserMuteController from '@/actions/App/Http/Controllers/UserMuteController';
 import { rememberBlock } from '@/components/follow-button';
 import { clearMentionSuggestionsCache } from '@/components/mention-textarea';
@@ -23,7 +32,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useSharedState } from '@/hooks/use-shared-state';
+import { refreshSharedState, useSharedState } from '@/hooks/use-shared-state';
 import { cn } from '@/lib/utils';
 import type { User } from '@/types';
 
@@ -38,6 +47,8 @@ export function UserSafetyMenu({
     user,
     isMuting: initialIsMuting,
     isBlocking,
+    isFollowing = false,
+    isNotifyingLive: initialIsNotifyingLive = true,
     canPush = false,
     className,
     onOpenChange,
@@ -46,15 +57,32 @@ export function UserSafetyMenu({
     user: Pick<User, 'id' | 'handle'>;
     isMuting: boolean;
     isBlocking: boolean;
+    isFollowing?: boolean;
+    isNotifyingLive?: boolean;
     canPush?: boolean;
     className?: string;
     onOpenChange?: (isOpen: boolean) => void;
     onBlockChange?: () => void;
 }) {
+    const { auth } = usePage().props;
+    const liveNotificationsEnabled = auth.liveNotificationsEnabled;
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isConfirmingBlock, setIsConfirmingBlock] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [isMuting, setIsMuting] = useIsMuting(user, initialIsMuting);
+    const notifyLiveKey = `is_notifying_live:${user.id}`;
+    const [isNotifyingLive, setIsNotifyingLive] = useSharedState(
+        notifyLiveKey,
+        isFollowing ? initialIsNotifyingLive : true,
+    );
+
+    useEffect(() => {
+        refreshSharedState(
+            new Map([
+                [notifyLiveKey, isFollowing ? initialIsNotifyingLive : true],
+            ]),
+        );
+    }, [initialIsNotifyingLive, isFollowing, notifyLiveKey]);
 
     const changeOpen = (menu: boolean, dialog: boolean) => {
         setIsMenuOpen(menu);
@@ -102,6 +130,37 @@ export function UserSafetyMenu({
         );
     };
 
+    const toggleLiveNotification = () => {
+        const next = !isNotifyingLive;
+        const rollBack = () => {
+            setIsNotifyingLive(isNotifyingLive);
+            setIsSaving(false);
+        };
+
+        router.visit(
+            next
+                ? UserLiveNotificationController.store(user)
+                : UserLiveNotificationController.destroy(user),
+            {
+                preserveScroll: true,
+                preserveState: true,
+                only: ['isNotifyingLive'],
+                onStart: () => {
+                    setIsSaving(true);
+                    setIsNotifyingLive(next);
+                },
+                onSuccess: () => {
+                    setIsSaving(false);
+                    changeOpen(false, false);
+                },
+                onError: rollBack,
+                onCancel: rollBack,
+                onNetworkError: rollBack,
+                onHttpException: rollBack,
+            },
+        );
+    };
+
     return (
         <>
             <DropdownMenu
@@ -134,6 +193,18 @@ export function UserSafetyMenu({
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                         </>
+                    )}
+                    {isFollowing && !isMuting && liveNotificationsEnabled && (
+                        <DropdownMenuItem
+                            disabled={isSaving}
+                            onSelect={toggleLiveNotification}
+                            data-test="live-notification-toggle"
+                        >
+                            {isNotifyingLive ? <RadioOff /> : <Radio />}
+                            {isNotifyingLive
+                                ? 'Turn off Live notify'
+                                : 'Notify when Live'}
+                        </DropdownMenuItem>
                     )}
                     <DropdownMenuItem disabled={isSaving} onSelect={toggleMute}>
                         {isMuting ? <Volume2 /> : <VolumeX />}

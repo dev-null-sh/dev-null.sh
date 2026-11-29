@@ -48,7 +48,15 @@ final class NotificationBuilder extends Builder
                             ->whereColumn('organization_members.organization_id', 'notifications.organization_id')
                             ->whereColumn('organization_members.user_id', 'notifications.recipient_id')))
                     ->offset(0)))
-            ->orWhereIn('type', [NotificationType::LeveledUp, NotificationType::TimedOut]))
+            ->orWhereIn('type', [NotificationType::LeveledUp, NotificationType::TimedOut])
+            // A stream the recipient turned off, or a muted or blocked streamer, is no longer their business.
+            ->orWhere(fn (Builder $query): Builder => $query
+                ->where('type', NotificationType::LiveStarted)
+                ->whereExists(fn (QueryBuilder $users): QueryBuilder => $users
+                    ->from('users')
+                    ->whereColumn('users.id', 'notifications.recipient_id')
+                    ->where('users.live_notifications_enabled', true)
+                    ->offset(0))))
             ->withoutSilencedActors();
     }
 
