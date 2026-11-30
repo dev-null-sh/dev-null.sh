@@ -9,7 +9,9 @@ use App\Models\Commit;
 use App\Models\Notification;
 use App\Models\User;
 use App\Models\UserTimeout;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Str;
 
 /**
  * @extends Factory<Notification>
@@ -39,6 +41,8 @@ final class NotificationFactory extends Factory
                     NotificationType::Starred => 'starred:'.$notification->commit_id.':'.$notification->actor_id,
                     NotificationType::LeveledUp => 'leveled_up:'.$notification->level,
                     NotificationType::TimedOut => 'timed_out:'.$notification->timeout_id,
+                    // A live key carries the stream's end, which only the state knows: never overwrite it.
+                    NotificationType::LiveStarted => $notification->key ?? 'live_started:'.$notification->actor_id.':'.now()->getTimestamp(),
                     default => $notification->type->value.':'.($notification->commit_id ?? $notification->actor_id),
                 },
             ]))
@@ -75,6 +79,21 @@ final class NotificationFactory extends Factory
             'type' => NotificationType::TimedOut,
             'timeout_id' => $timeout->id,
             'key' => 'timed_out:'.$timeout->id,
+        ]);
+    }
+
+    /**
+     * A stream from the actor that ends at the given time, with the key production uses for it.
+     */
+    public function liveStarted(User $streamer, ?CarbonInterface $endsAt = null): self
+    {
+        $endsAt ??= now()->addHours(2);
+
+        return $this->state(fn (array $attributes): array => [
+            'actor_id' => $streamer->id,
+            'type' => NotificationType::LiveStarted,
+            'commit_id' => null,
+            'key' => 'live_started:'.$streamer->id.':'.$endsAt->getTimestamp().':'.Str::uuid7()->toString(),
         ]);
     }
 

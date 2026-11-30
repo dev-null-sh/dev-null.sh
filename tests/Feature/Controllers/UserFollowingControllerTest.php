@@ -20,7 +20,8 @@ it('lists who a user is following', function (): void {
             ->where('type', 'following')
             ->where('user.handle', 'octocat')
             ->has('users.data', 1)
-            ->where('users.data.0.id', $followed->id));
+            ->where('users.data.0.id', $followed->id)
+            ->missing('users.data.0.pivot.notify_live'));
 });
 
 it('lists the organizations a user follows apart, newest follow first, marking those the viewer follows', function (): void {

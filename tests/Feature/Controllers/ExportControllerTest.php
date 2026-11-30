@@ -97,7 +97,7 @@ it('downloads a versioned private JSON file with an explicit profile and empty l
     $data = json_decode($response->streamedContent(), true, flags: JSON_THROW_ON_ERROR);
 
     expect($data)->toBe([
-        'schema_version' => 9,
+        'schema_version' => 10,
         'exported_at' => now()->toIso8601String(),
         'profile' => [
             'github_id' => $user->github_id,
@@ -121,6 +121,7 @@ it('downloads a versioned private JSON file with an explicit profile and empty l
             'pasteis_given_today' => 6,
             'pasteis_given_on' => '2026-10-15',
             'remotes_enabled' => true,
+            'live_notifications_enabled' => true,
             'remotes_from' => 'following',
             'pull_receipts' => true,
             'push_follows' => true,
@@ -401,8 +402,8 @@ it('exports following and follower handles without private identity fields', fun
     $response = $this->actingAs($user)->get(route('export'));
     $data = json_decode($response->streamedContent(), true, flags: JSON_THROW_ON_ERROR);
 
-    expect($data['following'])->toBe([['handle' => 'demo-developer']])
-        ->and($data['followers'])->toBe([['handle' => 'demo-follower']])
+    expect($data['following'])->toBe([['handle' => 'demo-developer', 'notify_live' => true]])
+        ->and($data['followers'])->toBe([['handle' => 'demo-follower', 'notify_live' => true]])
         ->and($response->streamedContent())->not->toContain(
             $followed->email, $followed->github_id, $followed->id, $followed->remember_token,
             $follower->email, $follower->id, $stranger->handle,

@@ -81,6 +81,7 @@ final readonly class UserController
             'isFollowing' => $relationship(fn (): bool => $currentUser?->isFollowing($user) ?? false),
             'followsYou' => $relationship(fn (): bool => $currentUser instanceof User && $user->isFollowing($currentUser)),
             'isMuting' => $relationship(fn (): bool => $currentUser?->isMuting($user) ?? false),
+            'isNotifyingLive' => $relationship(fn (): bool => $currentUser?->isNotifyingLive($user) ?? false),
             'followersYouKnow' => fn (): ?array => $currentUser instanceof User && $currentUser->isNot($user)
                 ? $followersYouKnow->preview($user, $currentUser)
                 : null,

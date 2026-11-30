@@ -19,7 +19,8 @@ it("lists a user's followers", function (): void {
             ->where('type', 'followers')
             ->has('users.data', 1)
             ->where('users.data.0.id', $follower->id)
-            ->missing('users.data.0.email'));
+            ->missing('users.data.0.email')
+            ->missing('users.data.0.pivot.notify_live'));
 });
 
 it('marks the users the viewer follows', function (): void {
