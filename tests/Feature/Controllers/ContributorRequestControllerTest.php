@@ -142,3 +142,15 @@ it('shares the commit posting budget and requires first-time posters to accept t
     $this->postJson(route('contributor-request.store'), $data)->assertTooManyRequests();
     expect(ContributorRequest::query()->count())->toBe(0)->and(Commit::query()->count())->toBe(0);
 });
+
+it('returns the API rate-limit code when contributor requests exhaust the shared commit budget', function (): void {
+    $user = User::factory()->create();
+    $key = apiKeyPairFor($user);
+    RateLimiter::increment("commits:{$user->id}", 60, 10);
+
+    signedApiRequest($key, 'POST', route('api-contributor-request.store'), [
+        'body' => 'Please test this.', 'project_url' => 'https://github.com/example/project', 'kind' => 'testing',
+    ])->assertTooManyRequests()->assertJsonPath('code', 'rate_limited')->assertHeader('Retry-After');
+
+    expect(ContributorRequest::query()->count())->toBe(0)->and(Commit::query()->count())->toBe(0);
+});
