@@ -72,6 +72,7 @@ use App\Http\Controllers\GuildReportController;
 use App\Http\Controllers\GuildSubmissionApprovalController;
 use App\Http\Controllers\GuildSubmissionController;
 use App\Http\Controllers\GuildSubmissionIconController;
+use App\Http\Controllers\GuildSuggestionController;
 use App\Http\Controllers\HeadlineController;
 use App\Http\Controllers\HumanVerificationController;
 use App\Http\Controllers\InboxController;
@@ -380,6 +381,7 @@ Route::middleware('auth')->group(function (): void {
         ->middleware([PreventPostingInTimeout::class, RequireCommitRules::class, ThrottleCommits::class])->name('contributor-request.store');
     Route::put('help-wanted/{contributorRequest}', [ContributorRequestController::class, 'update'])
         ->whereUuid('contributorRequest')->middleware([PreventPostingInTimeout::class, 'throttle:20,1,contributor-requests:'])->name('contributor-request.update');
+    Route::get('search/guilds', [GuildSuggestionController::class, 'index'])->middleware('throttle:people')->name('guild-suggestions.index');
     Route::get('guilds', [GuildController::class, 'index'])->name('guild.index');
     Route::get('guilds/{guild:handle}', [GuildController::class, 'show'])->name('guild.show');
     Route::get('guilds/{guild:handle}/members', [GuildMembershipController::class, 'index'])->name('guild-membership.index');
@@ -390,7 +392,7 @@ Route::middleware('auth')->group(function (): void {
         ->whereUuid('commit')->withTrashed()->middleware('throttle:pins')->name('guild-commit-pin.update');
     Route::put('guild-memberships/{guild}', [GuildMembershipController::class, 'update'])->whereUuid('guild')->middleware('throttle:follows')->name('guild-membership.update');
     Route::put('guild-mutes/{guild}', [GuildMuteController::class, 'update'])->whereUuid('guild')->middleware('throttle:follows')->name('guild-mute.update');
-    Route::put('guild-reads/{guild}', [GuildReadController::class, 'update'])->whereUuid('guild')->middleware('throttle:120,1')->name('guild-read.update');
+    Route::put('guild-reads/{guild}', [GuildReadController::class, 'update'])->whereUuid('guild')->middleware('throttle:120,1,guild-reads:')->name('guild-read.update');
     Route::post('guild-reports/{guild}', [GuildReportController::class, 'store'])->whereUuid('guild')->middleware('throttle:10,1')->name('guild-report.store');
 });
 
