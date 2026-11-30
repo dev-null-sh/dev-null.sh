@@ -9,34 +9,38 @@ use App\Events\UsersUpdated;
 use App\Exceptions\GuildModeratorLimitReached;
 use App\Exceptions\GuildModeratorNotMember;
 use App\Exceptions\GuildModeratorRemoved;
-use App\Http\Requests\CreateGuildRequest;
 use App\Models\Guild;
+use App\Models\GuildSubmission;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 final readonly class UpdateGuild
 {
-    public function __construct(private CreateImageFiles $images, private DeleteStoredFiles $deleteFiles)
+    public function __construct(private CreateImageFiles $images, private DeleteStoredFiles $deleteFiles, private DeleteGuildSubmission $deleteSubmission, private CreateGuildSubmission $submit)
     {
         //
     }
 
     /**
-     * A new moderator must still be a member with room for another guild when the guild is saved. Their row is locked before
-     * the guild, like joining and creating guilds do, so they cannot leave or take on more guilds halfway through the handover.
+     * The icon is an upload, or the path of one already stored, such as a reviewed submission's. A flagged edit waits for
+     * review, while a handover, which the moderation doesn't read, happens right away. A new moderator must still be a
+     * member with room for another guild when the guild is saved; both users' rows are locked before the guild, in the
+     * same order every time, so neither can leave or take on more guilds halfway through the handover.
      */
-    public function handle(Guild $guild, User $user, string $description, string $emoji, ?UploadedFile $icon, bool $removeIcon, ?User $moderator = null): void
+    public function handle(Guild $guild, User $user, string $name, string $description, string $emoji, UploadedFile|string|null $icon, bool $removeIcon, bool $flagged = false, ?User $moderator = null): void
     {
-        DB::transaction(function () use ($guild, $user, $description, $emoji, $icon, $removeIcon, $moderator): void {
+        DB::transaction(function () use ($guild, $user, $name, $description, $emoji, $icon, $removeIcon, $flagged, $moderator): void {
             $handover = $moderator instanceof User && $moderator->id !== $user->id;
+            $locked = $handover ? [$user->id, $moderator->id] : [$user->id];
+            sort($locked);
 
-            if ($handover) {
-                User::query()->whereKey($moderator->id)->lockForUpdate()->firstOrFail();
+            foreach ($locked as $id) {
+                User::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+            }
 
-                if (Guild::query()->where('user_id', $moderator->id)->count() >= CreateGuildRequest::MAX_PER_USER) {
-                    throw new GuildModeratorLimitReached;
-                }
+            if ($handover && Guild::query()->where('user_id', $moderator->id)->count() >= Guild::MAX_PER_USER) {
+                throw new GuildModeratorLimitReached;
             }
 
             $guild = Guild::query()->whereKey($guild->id)->lockForUpdate()->firstOrFail();
@@ -49,19 +53,32 @@ final readonly class UpdateGuild
                 throw new GuildModeratorNotMember;
             }
 
-            $path = $guild->icon_path;
+            if ($flagged) {
+                assert($icon instanceof UploadedFile || $icon === null);
+                $this->submit->handle($user, $guild->handle, $name, $description, $emoji, $icon, $removeIcon);
+            } else {
+                $path = $guild->icon_path;
 
-            if ($icon instanceof UploadedFile || $removeIcon) {
-                $this->deleteFiles->retain($path === null ? [] : [$path]);
-                $path = $icon instanceof UploadedFile ? $this->images->handle([$icon], directory: 'guild-icons')[0]['path'] : null;
+                if ($icon !== null || $removeIcon) {
+                    $this->deleteFiles->retain($path === null ? [] : [$path]);
+                    $path = $icon instanceof UploadedFile ? $this->images->handle([$icon], directory: 'guild-icons')[0]['path'] : $icon;
+                }
+
+                $guild->update(['name' => $name, 'description' => $description, 'emoji' => $emoji, 'icon_path' => $path]);
+                $submission = GuildSubmission::query()->where('user_id', $user->id)->where('handle', $guild->handle)->first();
+
+                if ($submission instanceof GuildSubmission) {
+                    $this->deleteSubmission->handle($submission);
+                }
             }
 
-            $guild->update([
-                'description' => $description,
-                'emoji' => $emoji,
-                'icon_path' => $path,
-                'user_id' => $handover ? $moderator->id : $guild->user_id,
-            ]);
+            if ($handover) {
+                $guild->update(['user_id' => $moderator->id]);
+            }
+
+            if ($flagged && ! $handover) {
+                return;
+            }
 
             $viewers = DB::table('guild_preferences')->where('guild_id', $guild->id)->pluck('user_id')->push($user->id);
             event(new UsersUpdated($viewers, UserUpdate::Guilds));

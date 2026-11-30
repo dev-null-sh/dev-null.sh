@@ -7,7 +7,7 @@ namespace App\Http\Requests;
 use App\Enums\Feature;
 use App\Models\Guild;
 use App\Models\User;
-use App\Rules\UnflaggedGuild;
+use App\Rules\FlaggedGuild;
 use App\Services\EmojiShortcodes;
 use App\Services\Features;
 use Closure;
@@ -21,9 +21,43 @@ use Illuminate\Validation\Validator;
 
 final class UpdateGuildRequest extends FormRequest
 {
+    private bool $isFlagged = false;
+
     public static function moderatorLimitMessage(): string
     {
-        return 'This member already moderates '.CreateGuildRequest::MAX_PER_USER.' guilds.';
+        return 'This member already moderates '.Guild::MAX_PER_USER.' guilds.';
+    }
+
+    /**
+     * The rules a guild edit follows, wherever it's made.
+     *
+     * @return array<string, list<string|In>>
+     */
+    public static function guildRules(EmojiShortcodes $emoji): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:60'],
+            'description' => ['required', 'string', 'max:500'],
+            'emoji' => ['required', 'string', Rule::in($emoji->emoji())],
+            'images' => ['nullable', 'list', 'max:1'],
+            'images.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=6000,max_height=6000'],
+            'remove_icon' => ['required', 'boolean'],
+        ];
+    }
+
+    /**
+     * Refuses a name that doesn't match the guild's hashtag. An edit that passes is moderated, and the answer says
+     * whether the moderation flagged it.
+     */
+    public static function validateEdit(Validator $validator, FlaggedGuild $flagged, Guild $guild, string $name, string $description, ?UploadedFile $icon): bool
+    {
+        if (CreateGuildRequest::hashtagOf($name) !== $guild->handle) {
+            $validator->errors()->add('name', "Guild display name doesn't match hashtag");
+
+            return false;
+        }
+
+        return $flagged->validate($validator, $name."\n\n".$description, $icon);
     }
 
     public function authorize(Features $features): Response
@@ -39,19 +73,15 @@ final class UpdateGuildRequest extends FormRequest
     public function rules(EmojiShortcodes $emoji): array
     {
         return [
-            'description' => ['required', 'string', 'max:500'],
-            'emoji' => ['required', 'string', Rule::in($emoji->emoji())],
-            'images' => ['nullable', 'list', 'max:1'],
-            'images.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=6000,max_height=6000'],
-            'remove_icon' => ['required', 'boolean'],
+            ...self::guildRules($emoji),
             'moderator_id' => ['sometimes', 'string', 'uuid'],
         ];
     }
 
     /** @return list<Closure(Validator): void> */
-    public function after(UnflaggedGuild $unflagged): array
+    public function after(FlaggedGuild $flagged): array
     {
-        return [function (Validator $validator) use ($unflagged): void {
+        return [function (Validator $validator) use ($flagged): void {
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
@@ -65,13 +95,21 @@ final class UpdateGuildRequest extends FormRequest
             }
 
             $icon = $this->file('images.0');
-            $unflagged->validate($validator, $guild->name."\n\n".$this->string('description')->value(), $icon instanceof UploadedFile ? $icon : null);
+            $this->isFlagged = self::validateEdit($validator, $flagged, $guild, $this->string('name')->value(), $this->string('description')->value(), $icon instanceof UploadedFile ? $icon : null);
         }];
     }
 
     public function moderator(): ?User
     {
         return $this->filled('moderator_id') ? User::query()->find($this->string('moderator_id')->value()) : null;
+    }
+
+    /**
+     * Whether the moderation flagged the edit, so it waits for an admin instead of being published.
+     */
+    public function isFlagged(): bool
+    {
+        return $this->isFlagged;
     }
 
     /**
@@ -93,7 +131,7 @@ final class UpdateGuildRequest extends FormRequest
             $validator->errors()->add('moderator_id', 'Pick a member of this guild.');
         } elseif (DB::table('guild_moderator_removals')->where('github_id', $moderator->github_id)->where('handle', $guild->handle)->exists()) {
             $validator->errors()->add('moderator_id', 'This member was removed as its moderator.');
-        } elseif (Guild::query()->where('user_id', $moderator->id)->count() >= CreateGuildRequest::MAX_PER_USER) {
+        } elseif (Guild::query()->where('user_id', $moderator->id)->count() >= Guild::MAX_PER_USER) {
             $validator->errors()->add('moderator_id', self::moderatorLimitMessage());
         }
     }
