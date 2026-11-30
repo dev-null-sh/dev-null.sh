@@ -37,7 +37,8 @@ import { signIn } from '@/lib/auth';
 import { searchCandidates } from '@/lib/chat';
 import { searchCommits, TooManySearches } from '@/lib/commit-search';
 import { groupSearchCommits } from '@/lib/commit-search-results';
-import { matchGuilds } from '@/lib/guild-search';
+import { guildSearchLimit, guildSearchTerm } from '@/lib/guild-search';
+import { fetchGuilds } from '@/lib/guilds';
 import { useKeyLabels } from '@/lib/keyboard';
 import type { SearchAction } from '@/lib/search-actions';
 import { searchActions } from '@/lib/search-actions';
@@ -54,7 +55,7 @@ import {
 } from '@/lib/utils';
 import { show } from '@/routes/user';
 import type { Commit, CommitAuthor, Organization, User } from '@/types';
-import type { Guild } from '@/types/guild';
+import type { GuildBadge } from '@/types/guild';
 
 const developerDebounce = 120;
 
@@ -71,7 +72,7 @@ type Option =
     | { kind: 'action'; id: string; action: SearchAction }
     | { kind: 'developer'; id: string; user: User; reason?: string | null }
     | { kind: 'organization'; id: string; organization: Organization }
-    | { kind: 'guild'; id: string; guild: Guild }
+    | { kind: 'guild'; id: string; guild: GuildBadge }
     | { kind: 'commit'; id: string; commit: Commit }
     | { kind: 'all'; id: string; needsSignIn: boolean }
     | { kind: 'topic'; id: string; term: string; summary: string | null }
@@ -106,7 +107,7 @@ export function SearchDialog({
     pickerScope?: 'remote' | 'share';
     onCloseAutoFocus?: (event: Event) => void;
 }) {
-    const { auth, hotTopics = [], guilds } = usePage().props;
+    const { auth, hotTopics = [], guildsEnabled } = usePage().props;
     const userId = auth.user?.id ?? null;
     const recentSearches = useRecentSearches(userId);
     const keys = useKeyLabels();
@@ -121,6 +122,7 @@ export function SearchDialog({
     const intent = isPicking ? 'developer' : searchIntent(term);
     const commitQuery = searchesCommits(intent) ? term : '';
     const commitTerm = isMember ? commitQuery : '';
+    const guildTerm = isPicking ? '' : guildSearchTerm(term, guildsEnabled);
 
     const developers = useDebouncedSearch<FoundDeveloper | FoundOrganization>(
         developerTerm,
@@ -129,6 +131,11 @@ export function SearchDialog({
             ? (value, signal) =>
                   searchCandidates(value, { for: pickerScope }, signal)
             : searchDevelopers,
+    );
+    const guilds = useDebouncedSearch<GuildBadge>(
+        guildTerm,
+        developerDebounce,
+        (value, signal) => fetchGuilds({ q: value }, signal),
     );
     const commits = useDebouncedSearch(
         commitTerm,
@@ -145,7 +152,9 @@ export function SearchDialog({
     const visibleOrganizations = developers
         .resultsFor(developerTerm)
         .filter((found): found is FoundOrganization => 'organization' in found);
-    const visibleGuilds = isPicking ? [] : matchGuilds(guilds, term);
+    const visibleGuilds = guilds
+        .resultsFor(guildTerm)
+        .slice(0, guildSearchLimit);
     const visibleCommits = commits.resultsFor(commitTerm);
     const results = optionsFor(
         intent,
@@ -159,9 +168,11 @@ export function SearchDialog({
         !isMember,
         onAction && !isPicking ? searchActions(term, { isLive }) : [],
     );
-    const isLoading = developers.isLoading || commits.isLoading;
+    const isLoading =
+        developers.isLoading || guilds.isLoading || commits.isLoading;
     const hasSearched =
         developers.hasSearched(developerTerm) &&
+        (guildTerm === '' || guilds.hasSearched(guildTerm)) &&
         (commitTerm === '' || commits.hasSearched(commitTerm));
     const isEmpty = term === '';
     const isAwaitingDeveloperName =
@@ -550,7 +561,7 @@ function optionsFor(
     intent: ReturnType<typeof searchIntent>,
     developers: FoundDeveloper[],
     organizations: FoundOrganization[],
-    guilds: Guild[],
+    guilds: GuildBadge[],
     commits: Commit[],
     commitTerm: string,
     needsSignIn: boolean,
@@ -576,7 +587,7 @@ function optionsFor(
     );
     const guildOptions: Option[] = guilds.map((guild) => ({
         kind: 'guild',
-        id: `guild-${guild.id}`,
+        id: `guild-${guild.handle}`,
         guild,
     }));
     const commitOptions: Option[] = groupSearchCommits(commits)
@@ -930,7 +941,7 @@ function OrganizationResult({ organization }: { organization: Organization }) {
     );
 }
 
-function GuildResult({ guild }: { guild: Guild }) {
+function GuildResult({ guild }: { guild: GuildBadge }) {
     return (
         <>
             <GuildIcon guild={guild} className="size-9 rounded-md text-lg" />
@@ -946,14 +957,6 @@ function GuildResult({ guild }: { guild: Guild }) {
                         #{guild.handle}
                     </span>
                 </span>
-                {guild.description && (
-                    <span
-                        className="block truncate text-sm text-muted-foreground"
-                        title={guild.description}
-                    >
-                        {guild.description}
-                    </span>
-                )}
             </span>
         </>
     );
