@@ -186,7 +186,7 @@ final readonly class PageMetadata
             ? "{$profile->nameWithHandle()} replying to {$parentProfile->mention()} on /dev/null"
             : "{$profile->nameWithHandle()} on /dev/null";
 
-        $body = Str::squish($this->urls->withShortenedUrls($commit->body));
+        $body = Str::squish($this->urls->withShortenedUrls($commit->previewBody()));
         $title = $author.': “'.Str::limit($body, self::TITLE_EXCERPT_LENGTH, '…', preserveWords: true).'”';
         $description = Str::limit($body, self::DESCRIPTION_LENGTH, '…', preserveWords: true);
 
@@ -227,7 +227,7 @@ final readonly class PageMetadata
                 'url' => $url,
                 'mainEntityOfPage' => $url,
                 'headline' => Str::limit($description, 110, '…', preserveWords: true),
-                'text' => $commit->body,
+                'text' => $commit->previewBody(),
                 'datePublished' => $commit->created_at->toIso8601String(),
                 'author' => $this->person($profile),
                 'image' => array_column($images, 'url'),
@@ -497,7 +497,7 @@ final readonly class PageMetadata
         return [
             '@type' => 'Comment',
             'url' => route('commit.show', [$author, $reply]),
-            'text' => $reply->body,
+            'text' => $reply->previewBody(),
             'datePublished' => $reply->created_at->toIso8601String(),
             'author' => $this->person($author),
         ];
