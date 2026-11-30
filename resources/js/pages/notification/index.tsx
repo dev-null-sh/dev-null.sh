@@ -1387,7 +1387,7 @@ export function NotificationContent({
                             'ml-auto flex shrink-0 items-center gap-2 rounded-md pl-2 outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring',
                         )}
                     </div>
-                    {activityLink(excerpt, 'block', -1)}
+                    {excerpt !== null && activityLink(excerpt, 'block', -1)}
                 </div>
             </div>
         );

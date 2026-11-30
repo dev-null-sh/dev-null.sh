@@ -156,8 +156,9 @@ test('links expanded live members to the stream and keeps the actor name on the 
 
     assert.equal(
         html.match(/href="https:\/\/www\.twitch\.tv\/octocat"/g)?.length,
-        2,
+        1,
     );
     assert.match(html, /target="_blank"/);
+    assert.doesNotMatch(html, /<a[^>]*tabindex="-1"[^>]*><\/a>/);
     assert.match(html, /href="\/@octocat"/);
 });

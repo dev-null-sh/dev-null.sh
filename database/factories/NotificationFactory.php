@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\UserTimeout;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Str;
 
 /**
  * @extends Factory<Notification>
@@ -92,7 +93,7 @@ final class NotificationFactory extends Factory
             'actor_id' => $streamer->id,
             'type' => NotificationType::LiveStarted,
             'commit_id' => null,
-            'key' => 'live_started:'.$streamer->id.':'.$endsAt->getTimestamp(),
+            'key' => 'live_started:'.$streamer->id.':'.$endsAt->getTimestamp().':'.Str::uuid7()->toString(),
         ]);
     }
 

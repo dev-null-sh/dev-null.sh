@@ -16,7 +16,7 @@ it('gives a factory live notification the production key', function (): void {
     $notification = Notification::factory()->for($recipient, 'recipient')->liveStarted($streamer, $endsAt)->create();
 
     expect($notification->type)->toBe(NotificationType::LiveStarted)
-        ->and($notification->key)->toBe('live_started:'.$streamer->id.':'.$endsAt->getTimestamp())
+        ->and($notification->key)->toStartWith('live_started:'.$streamer->id.':'.$endsAt->getTimestamp().':')
         ->and(Notification::query()->whereKey($notification->id)->relevant()->exists())->toBeTrue();
 });
 

@@ -31,7 +31,25 @@ it('fans out once when a stream starts, even when two go-live requests race', fu
     resolve(UpdateUserLive::class)->handle($streamer, LivePlatform::Twitch, 'https://www.twitch.tv/octocat', 3);
 
     expect($follower->notifications()->where('type', NotificationType::LiveStarted)->count())->toBe(1)
-        ->and($follower->notifications()->sole()->key)->toBe('live_started:'.$streamer->id.':'.now()->addHours(2)->getTimestamp());
+        ->and($follower->notifications()->sole()->key)->toStartWith('live_started:'.$streamer->id.':'.now()->addHours(2)->getTimestamp());
+});
+
+it('keeps both alerts when two separate streams end in the same second', function (): void {
+    $this->freezeTime();
+    $streamer = User::factory()->create();
+    $follower = User::factory()->create();
+    $follower->following()->attach($streamer);
+
+    resolve(UpdateUserLive::class)->handle($streamer, LivePlatform::Twitch, 'https://www.twitch.tv/octocat', 2);
+    resolve(DeleteUserLive::class)->handle($streamer->refresh());
+
+    $this->travel(1)->hour();
+    resolve(UpdateUserLive::class)->handle($streamer->refresh(), LivePlatform::Twitch, 'https://www.twitch.tv/octocat', 1);
+
+    $keys = $follower->notifications()->where('type', NotificationType::LiveStarted)->pluck('key')->all();
+
+    expect($keys)->toHaveCount(2)
+        ->and($keys[0])->not->toBe($keys[1]);
 });
 
 it('only tells followers who still want to hear about this stream', function (): void {

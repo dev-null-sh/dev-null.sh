@@ -61,7 +61,8 @@ final readonly class UpdateUserLive
         }
 
         $now = now();
-        $key = 'live_started:'.$user->id.':'.$endsAt->getTimestamp();
+        // One key per start; the unique index then dedupes only repeated inserts for that same start.
+        $key = 'live_started:'.$user->id.':'.$endsAt->getTimestamp().':'.Str::uuid7()->toString();
 
         $notifications = array_map(fn (string $followerId): array => [
             'id' => Str::uuid7()->toString(),

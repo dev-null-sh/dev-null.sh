@@ -425,7 +425,7 @@ final class User extends Authenticatable
      */
     public function followers(): BelongsToMany
     {
-        return $this->belongsToMany(self::class, 'follows', 'followed_id', 'follower_id')->withPivot('notify_live')->withTimestamps();
+        return $this->belongsToMany(self::class, 'follows', 'followed_id', 'follower_id')->withTimestamps();
     }
 
     /**
