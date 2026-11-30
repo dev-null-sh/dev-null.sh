@@ -17,6 +17,7 @@ export function LiveNotificationsSetting() {
 
         const next = !enabled;
         const finish = pick(next);
+        const failed = 'Could not save live notifications. Please try again.';
 
         router.put(
             update.url(),
@@ -25,16 +26,16 @@ export function LiveNotificationsSetting() {
                 preserveScroll: true,
                 only: ['auth'],
                 onSuccess: () => {
-                    finish();
                     router.flushAll();
                 },
                 onError: () => {
-                    finish();
-                    toast.error(
-                        'Could not save live notifications. Please try again.',
-                    );
+                    toast.error(failed);
+                },
+                onNetworkError: () => {
+                    toast.error(failed);
                 },
                 onCancel: finish,
+                onFinish: finish,
             },
         );
     };

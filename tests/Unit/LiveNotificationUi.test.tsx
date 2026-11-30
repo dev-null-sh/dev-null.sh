@@ -4,7 +4,9 @@ import { createInertiaApp } from '@inertiajs/react';
 import { renderToString } from 'react-dom/server';
 import { test } from 'vite-plus/test';
 import { TooltipProvider } from '../../resources/js/components/ui/tooltip';
-import Index from '../../resources/js/pages/notification/index';
+import Index, {
+    NotificationContent,
+} from '../../resources/js/pages/notification/index';
 import type { NotificationGroup, User } from '../../resources/js/types';
 
 const timestamp = '2026-11-29T12:00:00Z';
@@ -94,6 +96,40 @@ async function renderInbox(notifications: NotificationGroup[]) {
     return result.body.replaceAll('<!-- -->', '');
 }
 
+async function renderMember(notification: NotificationGroup) {
+    const result = await createInertiaApp({
+        page: {
+            component: 'notification/index',
+            props: {
+                auth: {
+                    user: { id: 'viewer', handle: 'viewer' },
+                    log: {},
+                },
+                errors: {},
+            },
+            url: '/notifications',
+            version: null,
+            clearHistory: false,
+            encryptHistory: false,
+            rescuedProps: [],
+            rememberedState: {},
+            flash: {},
+        },
+        resolve: () => () => (
+            <NotificationContent notification={notification} />
+        ),
+        render: renderToString,
+        setup: ({ App, props }) => (
+            <TooltipProvider>
+                <App {...props} />
+            </TooltipProvider>
+        ),
+    });
+
+    assert.ok(result);
+    return result.body.replaceAll('<!-- -->', '');
+}
+
 test('links a live notification to the stream with a stable marker and the actor avatar', async () => {
     const html = await renderInbox([live]);
 
@@ -113,4 +149,15 @@ test('names live alerts in the group noun', async () => {
     ]);
 
     assert.match(html, /2 live alerts/);
+});
+
+test('links expanded live members to the stream and keeps the actor name on the profile', async () => {
+    const html = await renderMember(live);
+
+    assert.equal(
+        html.match(/href="https:\/\/www\.twitch\.tv\/octocat"/g)?.length,
+        2,
+    );
+    assert.match(html, /target="_blank"/);
+    assert.match(html, /href="\/@octocat"/);
 });

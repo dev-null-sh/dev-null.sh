@@ -77,11 +77,13 @@ export function UserSafetyMenu({
     );
 
     useEffect(() => {
-        refreshSharedState(
-            new Map([
-                [notifyLiveKey, isFollowing ? initialIsNotifyingLive : true],
-            ]),
-        );
+        // A preview may mount the menu without follow data; only a menu that
+        // knows the follow state is allowed to publish it.
+        if (!isFollowing) {
+            return;
+        }
+
+        refreshSharedState(new Map([[notifyLiveKey, initialIsNotifyingLive]]));
     }, [initialIsNotifyingLive, isFollowing, notifyLiveKey]);
 
     const changeOpen = (menu: boolean, dialog: boolean) => {

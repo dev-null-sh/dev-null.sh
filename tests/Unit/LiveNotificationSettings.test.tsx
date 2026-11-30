@@ -18,6 +18,7 @@ type Callbacks = {
 const harness = hookHarness();
 const puts: Callbacks[] = [];
 const visits: Callbacks[] = [];
+const visitActions: unknown[] = [];
 const toasts: string[] = [];
 let liveEnabled = false;
 
@@ -45,7 +46,10 @@ vi.doMock('@inertiajs/react', async () => ({
                 },
             });
         },
-        visit: (_action: unknown, options: Callbacks) => visits.push(options),
+        visit: (action: unknown, options: Callbacks) => {
+            visitActions.push(action);
+            visits.push(options);
+        },
         flushAll: () => {},
         reload: () => {},
         on: () => () => {},
@@ -102,6 +106,8 @@ const { LiveNotificationsSetting } =
     await import('../../resources/js/components/live-notifications-setting');
 const { UserSafetyMenu } =
     await import('../../resources/js/components/user-safety-menu');
+const { sharedValue } =
+    await import('../../resources/js/hooks/use-shared-state');
 
 const menuProps: Parameters<typeof UserSafetyMenu>[0] = {
     user: { id: 'target', handle: 'target' },
@@ -153,6 +159,7 @@ beforeEach(() => {
     liveEnabled = false;
     puts.length = 0;
     visits.length = 0;
+    visitActions.length = 0;
     toasts.length = 0;
     vi.stubGlobal('window', {
         addEventListener() {},
@@ -183,8 +190,25 @@ test('restores the global live-notifications switch when saving fails', () => {
     assert.equal(settingSwitch(setting()).props['aria-checked'], true);
 
     puts.at(-1)?.onError?.();
+    puts.at(-1)?.onFinish?.();
     assert.equal(settingSwitch(setting()).props['aria-checked'], false);
     assert.equal(toasts.length, 1);
+});
+
+test('releases the global switch after a network error so it can be retried', () => {
+    const button = settingSwitch(setting());
+    (button.props.onClick as () => void)();
+
+    puts.at(-1)?.onNetworkError?.();
+    puts.at(-1)?.onFinish?.();
+
+    const released = settingSwitch(setting());
+    assert.equal(released.props['aria-checked'], false);
+    assert.equal(released.props['aria-disabled'], false);
+    assert.equal(toasts.length, 1);
+
+    (released.props.onClick as () => void)();
+    assert.equal(puts.length, 2);
 });
 
 test('keeps the committed global switch after a successful save', () => {
@@ -192,8 +216,50 @@ test('keeps the committed global switch after a successful save', () => {
     (button.props.onClick as () => void)();
 
     puts.at(-1)?.onSuccess?.();
+    puts.at(-1)?.onFinish?.();
     assert.equal(settingSwitch(setting()).props['aria-checked'], true);
     assert.equal(toasts.length, 0);
+});
+
+test('does not let a non-following menu overwrite an authoritative live choice', () => {
+    liveEnabled = true;
+    const id = 'authoritative-target';
+    const authoritative: Parameters<typeof UserSafetyMenu>[0] = {
+        user: { id, handle: id },
+        isMuting: false,
+        isBlocking: false,
+        isFollowing: true,
+        isNotifyingLive: false,
+    };
+    const view = () => harness.render(UserSafetyMenu, authoritative);
+    const key = `is_notifying_live:${id}`;
+
+    void view();
+    assert.equal(sharedValue(key), false);
+
+    void harness.render(UserSafetyMenu, {
+        user: { id, handle: id },
+        isMuting: false,
+        isBlocking: false,
+    });
+    assert.equal(sharedValue(key), false);
+
+    const dropdown = menu(view());
+    (dropdown.props.onOpenChange as (open: boolean) => void)(true);
+
+    const item = liveItem(view());
+    assert.ok(
+        React.Children.toArray(item.props.children as ReactNode).some(
+            (child) =>
+                typeof child === 'string' && child.includes('Notify when Live'),
+        ),
+    );
+
+    (item.props.onSelect as () => void)();
+    assert.equal(
+        (visitActions.at(-1) as { method?: string } | undefined)?.method,
+        'post',
+    );
 });
 
 test('keeps the per-profile menu open when the live choice fails', () => {

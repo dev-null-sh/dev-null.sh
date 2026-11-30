@@ -12,6 +12,7 @@ const lockNames: string[] = [];
 class FakeAudio {
     static reject = false;
     static last: FakeAudio | null = null;
+    static gate: ((resolve: () => void) => void) | null = null;
 
     src = '';
     currentTime = 0;
@@ -24,9 +25,18 @@ class FakeAudio {
     play() {
         played.push({ src: this.src, muted: this.muted });
 
-        return FakeAudio.reject
-            ? Promise.reject(new Error('autoplay blocked'))
-            : Promise.resolve();
+        if (FakeAudio.reject) {
+            return Promise.reject(new Error('autoplay blocked'));
+        }
+
+        const gate = FakeAudio.gate;
+        if (gate) {
+            FakeAudio.gate = null;
+
+            return new Promise<void>((resolve) => gate(resolve));
+        }
+
+        return Promise.resolve();
     }
 
     pause() {}
@@ -72,6 +82,7 @@ beforeEach(() => {
     listeners.clear();
     FakeAudio.reject = false;
     FakeAudio.last = null;
+    FakeAudio.gate = null;
     vi.stubGlobal('window', {
         localStorage: {
             getItem: (key: string) => storage.get(key) ?? null,
@@ -91,11 +102,32 @@ beforeEach(() => {
         addEventListener() {},
         removeEventListener() {},
     });
+    // Serialize lock callbacks so a newer alert really queues behind an older
+    // one, matching navigator.locks in the browser.
+    const lockQueue: Array<() => Promise<void>> = [];
+    let draining = false;
+
+    const drain = async (): Promise<void> => {
+        if (draining) {
+            return;
+        }
+
+        draining = true;
+        try {
+            while (lockQueue.length > 0) {
+                await lockQueue.shift()?.();
+            }
+        } finally {
+            draining = false;
+        }
+    };
+
     vi.stubGlobal('navigator', {
         locks: {
             request: async (name: string, callback: () => Promise<void>) => {
                 lockNames.push(name);
-                await callback();
+                lockQueue.push(callback);
+                await drain();
             },
         },
     });
@@ -221,4 +253,48 @@ test('plays for a signed-in reader regardless of remotes and uses the live sound
     await flush();
 
     assert.deepEqual(played, [{ src: '/sounds/aim.mp3', muted: false }]);
+});
+
+test('lets a newer alert play when an older play finishes after replacement', async () => {
+    void harness.render(Sound, props('first'));
+    await flush();
+
+    let release: (() => void) | null = null;
+    FakeAudio.gate = (resolve) => {
+        release = resolve;
+    };
+
+    void harness.render(Sound, props('second'));
+    await flush();
+    assert.ok(release, 'the second alert started playing');
+
+    void harness.render(Sound, props('third'));
+    await flush();
+
+    (release as () => void)();
+    await flush();
+    await flush();
+
+    assert.equal(played.length, 2);
+    assert.equal(storage.get('live-alert-played:viewer'), 'third');
+});
+
+test('does not play an older alert that becomes newest after filtering', async () => {
+    void harness.render(Sound, props('second'));
+    await flush();
+    assert.equal(played.length, 0);
+
+    void harness.render(Sound, props('first'));
+    await flush();
+    assert.equal(played.length, 0);
+
+    void harness.render(Sound, props('second'));
+    await flush();
+    assert.equal(played.length, 0);
+
+    void harness.render(Sound, props('third'));
+    await flush();
+
+    assert.equal(played.length, 1);
+    assert.equal(storage.get('live-alert-played:viewer'), 'third');
 });

@@ -33,6 +33,7 @@ export function useLiveNotificationSound(
     const seen = useRef({
         userId,
         notificationId: latestNotificationId,
+        observedId: latestNotificationId,
         armed: soundEnabled,
     });
     const pending = useRef<string | null>(null);
@@ -70,7 +71,11 @@ export function useLiveNotificationSound(
                 return;
             }
 
-            pending.current = null;
+            // A newer alert can take over while play() is pending; do not
+            // clear its slot when this older attempt finishes.
+            if (pending.current === id) {
+                pending.current = null;
+            }
             writeStorage(playedKey, id);
         };
 
@@ -90,17 +95,33 @@ export function useLiveNotificationSound(
 
     useEffect(() => {
         const previous = seen.current;
-        seen.current = {
+        const next = {
             userId,
             notificationId: latestNotificationId,
+            observedId: previous.observedId,
             armed: soundEnabled,
         };
 
         if (userId === null || previous.userId !== userId) {
+            next.observedId = latestNotificationId;
             pending.current = null;
+            seen.current = next;
 
             return;
         }
+
+        // A filtered-out alert can make the query return an older ID. Only a
+        // strictly newer ID is a new stream; UUIDv7 IDs sort by time.
+        const isNewer =
+            latestNotificationId !== null &&
+            (next.observedId === null ||
+                latestNotificationId > next.observedId);
+
+        if (isNewer) {
+            next.observedId = latestNotificationId;
+        }
+
+        seen.current = next;
 
         if (!soundEnabled || latestNotificationId === null) {
             pending.current = null;
@@ -109,10 +130,7 @@ export function useLiveNotificationSound(
         }
 
         // A quiet browser, including one that lost the ID because live alerts were off, starts from this alert.
-        if (
-            !previous.armed ||
-            previous.notificationId === latestNotificationId
-        ) {
+        if (!previous.armed || !isNewer) {
             return;
         }
 

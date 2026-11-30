@@ -1230,6 +1230,38 @@ export function NotificationContent({
                       : actor,
                   commit: notification.commit,
               });
+    // Expanded live-alert members use the same destination as the group row.
+    const activityLink = (
+        children: ReactNode,
+        className?: string,
+        tabIndex?: number,
+    ) =>
+        liveUrl === null ? (
+            tabIndex === undefined ? (
+                <Link prefetch href={href} className={className}>
+                    {children}
+                </Link>
+            ) : (
+                <Link
+                    href={href}
+                    prefetch
+                    tabIndex={tabIndex}
+                    className={className}
+                >
+                    {children}
+                </Link>
+            )
+        ) : (
+            <a
+                href={liveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={className}
+                tabIndex={tabIndex}
+            >
+                {children}
+            </a>
+        );
     const time = (
         <time
             dateTime={notification.created_at}
@@ -1347,18 +1379,15 @@ export function NotificationContent({
                             {isNew && 'New. '}
                             {action}
                         </span>
-                        <Link
-                            prefetch
-                            href={href}
-                            className="ml-auto flex shrink-0 items-center gap-2 rounded-md pl-2 outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                            {icon}
-                            {time}
-                        </Link>
+                        {activityLink(
+                            <>
+                                {icon}
+                                {time}
+                            </>,
+                            'ml-auto flex shrink-0 items-center gap-2 rounded-md pl-2 outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring',
+                        )}
                     </div>
-                    <Link href={href} prefetch tabIndex={-1} className="block">
-                        {excerpt}
-                    </Link>
+                    {activityLink(excerpt, 'block', -1)}
                 </div>
             </div>
         );
