@@ -67,6 +67,8 @@ export type BodySegment =
           html: string;
           // The whole block, when a preview shows only its first lines, so copying it still copies all of it.
           fullHtml?: string;
+          // Set by the server when it verified a Nata Nu//ers score, which the web draws as a card.
+          score?: number;
       };
 
 export type CommitTranslation = {

@@ -9,6 +9,7 @@ use App\Models\CommitImage;
 use App\Models\LinkPreview;
 use App\Models\Organization;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 
 test('to array', function (): void {
@@ -34,6 +35,45 @@ test('to array', function (): void {
             'preview_segments',
             'is_checking',
         ]);
+});
+
+it('marks the score block and drops the preview only while it is verified', function (?DateTimeInterface $verifiedAt, ?int $score): void {
+    $body = str_repeat('a long sentence ', 40)."\n\n```nata-nullers\nv1.0e8a1c52-6f0b-4d4e-9d36-4d2f6f3d9a10.50.1795999711.QUJD\n```";
+    $commit = Commit::factory()->create(['body' => $body, 'nata_nullers_verified_at' => $verifiedAt]);
+    $array = $commit->toArray();
+
+    expect(collect($array['body_segments'])->firstWhere('type', 'block')['score'] ?? null)->toBe($score)
+        ->and($array['preview_segments'] === null)->toBe($score !== null)
+        ->and($array)->not->toHaveKey('nata_nullers_verified_at');
+})->with([
+    'verified' => [fn (): CarbonInterface => now(), 50],
+    'unverified' => [null, null],
+]);
+
+it('trims the prose above a verified score and keeps it for every other body', function (): void {
+    $body = "i got a new high score on Nata Nu//ers: 50\n\n```nata-nullers\nv1.0e8a1c52-6f0b-4d4e-9d36-4d2f6f3d9a10.50.1795999711.QUJD\n```";
+    $verified = Commit::factory()->create(['body' => $body, 'nata_nullers_verified_at' => now()]);
+    $other = Commit::factory()->create(['body' => $body]);
+
+    expect($verified->toArray()['body_segments'][0]['text'])->toBe('i got a new high score on Nata Nu//ers: 50')
+        ->and($other->toArray()['body_segments'][0]['text'])->toBe("i got a new high score on Nata Nu//ers: 50\n");
+});
+
+it('keeps the score off a body that is edited after its segments were made', function (): void {
+    $commit = Commit::factory()->create(['body' => "i got a new high score on Nata Nu//ers: 50\n\n```nata-nullers\nv1.0e8a1c52-6f0b-4d4e-9d36-4d2f6f3d9a10.50.1795999711.QUJD\n```", 'nata_nullers_verified_at' => now()]);
+    $commit->toArray();
+    $commit->body = 'edited';
+
+    expect($commit->toArray()['body_segments'])->toBe([['type' => 'text', 'text' => 'edited']]);
+});
+
+it('versions the image by the verified score', function (): void {
+    $commit = Commit::factory()->create(['body' => "i got a new high score on Nata Nu//ers: 50\n\n```nata-nullers\nv1.0e8a1c52-6f0b-4d4e-9d36-4d2f6f3d9a10.50.1795999711.QUJD\n```"]);
+    $unverified = $commit->openGraphImageVersion();
+
+    $commit->nata_nullers_verified_at = now();
+
+    expect($commit->openGraphImageVersion())->not->toBe($unverified);
 });
 
 it('never shows who posted it, even loaded', function (): void {

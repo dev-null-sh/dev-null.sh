@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Contracts\Services\EmbeddingProvider;
+use App\Dto\NataNullersScore;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Jobs\UnfurlLink;
 use App\Models\Device;
@@ -45,6 +46,17 @@ function something(): void
 function sshFixture(string $name): string
 {
     return (string) file_get_contents(__DIR__.'/Fixtures/ssh/'.$name);
+}
+
+/**
+ * A Nata Nu//ers commit body whose block is signed by the key, for the score 50 whatever $score the text claims, so a
+ * test can edit the score after it was signed.
+ */
+function signedNataNullersBody(SshKeyPair $keyPair, string $userId, int $score = 50, string $runId = '0e8a1c52-6f0b-4d4e-9d36-4d2f6f3d9a10', string $namespace = NataNullersScore::Namespace, ?string $signature = null, int $endedAt = 1795959003): string
+{
+    $block = "v1.{$runId}.{$score}.{$endedAt}.".($signature ?? $keyPair->sign(implode("\n", ['nata-nullers:v1', $userId, $runId, '50', (string) $endedAt]), $namespace));
+
+    return "i got a new high score on Nata Nu//ers: {$score}\n\n```nata-nullers\n{$block}\n```";
 }
 
 /**
