@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { index } from '@/actions/App/Http/Controllers/CommitPastelController';
 import { Button } from '@/components/ui/button';
@@ -40,8 +40,11 @@ export function CommitPastelGiversDialog({
     const [cursor, setCursor] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const [failed, setFailed] = useState(false);
+    // Counts the openings, so a page still loading when the dialog closed can't land in a later opening's list.
+    const opening = useRef(0);
 
     const load = async (next: string | null = null) => {
+        const current = opening.current;
         setLoading(true);
         setFailed(false);
         try {
@@ -52,19 +55,21 @@ export function CommitPastelGiversDialog({
             if (!response.ok) throw new Error('Unable to load pastéis');
             const data =
                 (await response.json()) as CursorPaginated<PastelGiver>;
+            if (current !== opening.current) return;
             setGivers((previous) =>
                 next ? [...previous, ...data.data] : data.data,
             );
             setCursor(data.next_cursor);
         } catch {
-            setFailed(true);
+            if (current === opening.current) setFailed(true);
         } finally {
-            setLoading(false);
+            if (current === opening.current) setLoading(false);
         }
     };
 
     // Loads again each time it opens, so pastéis given in the meantime show up.
     const onOpenChange = (next: boolean) => {
+        opening.current += 1;
         setOpen(next);
         if (next) {
             setGivers([]);
