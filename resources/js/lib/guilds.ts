@@ -1,4 +1,5 @@
 import { index } from '@/actions/App/Http/Controllers/GuildSuggestionController';
+import { TooManySearches } from '@/lib/commit-search';
 import type { GuildBadge } from '@/types/guild';
 
 export async function fetchGuilds(
@@ -12,6 +13,10 @@ export async function fetchGuilds(
         },
         signal,
     });
+
+    if (response.status === 429) {
+        throw new TooManySearches();
+    }
 
     if (!response.ok) {
         throw new Error(`Guild lookup failed: ${response.status}`);

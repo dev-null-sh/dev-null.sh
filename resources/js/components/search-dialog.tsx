@@ -179,6 +179,7 @@ export function SearchDialog({
         awaitsDeveloperName(term) || (isPicking && isEmpty);
     const isThrottled =
         developers.isThrottled(developerTerm) ||
+        guilds.isThrottled(guildTerm) ||
         commits.isThrottled(commitTerm);
     const foundNothing =
         !isEmpty &&
