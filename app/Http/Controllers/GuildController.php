@@ -9,6 +9,7 @@ use App\Actions\UpdateGuild;
 use App\Enums\UserUpdate;
 use App\Exceptions\GuildModeratorLimitReached;
 use App\Exceptions\GuildModeratorNotMember;
+use App\Exceptions\GuildModeratorPreviouslyRemoved;
 use App\Exceptions\GuildModeratorRemoved;
 use App\Http\Requests\CreateGuildRequest;
 use App\Http\Requests\ListGuildsRequest;
@@ -93,6 +94,8 @@ final readonly class GuildController
             return back()->withErrors(['description' => 'You no longer moderate this guild.']);
         } catch (GuildModeratorNotMember) {
             return back()->withErrors(['moderator_id' => 'Pick a member of this guild.']);
+        } catch (GuildModeratorPreviouslyRemoved) {
+            return back()->withErrors(['moderator_id' => UpdateGuildRequest::MODERATOR_REMOVED]);
         } catch (GuildModeratorLimitReached) {
             return back()->withErrors(['moderator_id' => UpdateGuildRequest::moderatorLimitMessage()]);
         }

@@ -21,6 +21,8 @@ use Illuminate\Validation\Validator;
 
 final class UpdateGuildRequest extends FormRequest
 {
+    public const string MODERATOR_REMOVED = 'This member was removed as its moderator.';
+
     private bool $isFlagged = false;
 
     public static function moderatorLimitMessage(): string
@@ -130,7 +132,7 @@ final class UpdateGuildRequest extends FormRequest
         if (! $guild->members()->whereKey($moderator->id)->exists()) {
             $validator->errors()->add('moderator_id', 'Pick a member of this guild.');
         } elseif (DB::table('guild_moderator_removals')->where('github_id', $moderator->github_id)->where('handle', $guild->handle)->exists()) {
-            $validator->errors()->add('moderator_id', 'This member was removed as its moderator.');
+            $validator->errors()->add('moderator_id', self::MODERATOR_REMOVED);
         } elseif (Guild::query()->where('user_id', $moderator->id)->count() >= Guild::MAX_PER_USER) {
             $validator->errors()->add('moderator_id', self::moderatorLimitMessage());
         }

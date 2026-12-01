@@ -8,6 +8,7 @@ use App\Enums\UserUpdate;
 use App\Events\UsersUpdated;
 use App\Exceptions\GuildModeratorLimitReached;
 use App\Exceptions\GuildModeratorNotMember;
+use App\Exceptions\GuildModeratorPreviouslyRemoved;
 use App\Exceptions\GuildModeratorRemoved;
 use App\Models\Guild;
 use App\Models\GuildSubmission;
@@ -25,7 +26,7 @@ final readonly class UpdateGuild
     /**
      * The icon is an upload, or the path of one already stored, such as a reviewed submission's. A flagged edit waits for
      * review, while a handover, which the moderation doesn't read, happens right away. A new moderator must still be a
-     * member with room for another guild when the guild is saved; both users' rows are locked before the guild, in the
+     * member who wasn't removed from moderating it, with room for another guild, when the guild is saved; both users' rows are locked before the guild, in the
      * same order every time, so neither can leave or take on more guilds halfway through the handover.
      */
     public function handle(Guild $guild, User $user, string $name, string $description, string $emoji, UploadedFile|string|null $icon, bool $removeIcon, bool $flagged = false, ?User $moderator = null): void
@@ -51,6 +52,11 @@ final readonly class UpdateGuild
 
             if ($handover && ! $guild->members()->whereKey($moderator->id)->exists()) {
                 throw new GuildModeratorNotMember;
+            }
+
+            // Checked again under the guild's lock, which an admin's removal takes too, so a handover validated before it can't undo it.
+            if ($handover && DB::table('guild_moderator_removals')->where('github_id', $moderator->github_id)->where('handle', $guild->handle)->exists()) {
+                throw new GuildModeratorPreviouslyRemoved;
             }
 
             if ($flagged) {

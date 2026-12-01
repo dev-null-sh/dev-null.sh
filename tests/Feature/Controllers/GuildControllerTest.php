@@ -1309,6 +1309,22 @@ it('keeps the moderator when the new one leaves after validation', function (): 
     expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe($guild->description);
 });
 
+it('keeps the moderator when the new one is removed from moderating the guild after validation', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create(['handle' => 'other-admin']);
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs']);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $this->app->beforeResolving(UpdateGuild::class, function () use ($member): void {
+        DB::table('guild_moderator_removals')->insert(['github_id' => $member->github_id, 'handle' => 'jobs', 'created_at' => now()]);
+    });
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), [
+        'name' => 'Jobs', 'description' => 'Remote jobs.', 'emoji' => '🌍', 'remove_icon' => false, 'moderator_id' => $member->id,
+    ])->assertSessionHasErrors(['moderator_id' => 'This member was removed as its moderator.']);
+
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe($guild->description);
+});
+
 it('suggests only other members to the moderator', function (): void {
     $moderator = User::factory()->create(['handle' => 'admin']);
     $admin = User::factory()->create(['handle' => 'other-admin', 'name' => 'Other Admin']);
