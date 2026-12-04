@@ -23,6 +23,8 @@ final class UpdateGuildRequest extends FormRequest
 {
     public const string MODERATOR_REMOVED = 'This member was removed as its moderator.';
 
+    public const string HANDOVER_NEEDS_REVIEW = "These changes need an admin's review first. Save them without handing moderation over.";
+
     private bool $isFlagged = false;
 
     public static function moderatorLimitMessage(): string
@@ -98,6 +100,15 @@ final class UpdateGuildRequest extends FormRequest
 
             $icon = $this->file('images.0');
             $this->isFlagged = self::validateEdit($validator, $flagged, $guild, $this->string('name')->value(), $this->string('description')->value(), $icon instanceof UploadedFile ? $icon : null);
+
+            // A queued edit is only published while its author moderates the guild, so a handover in the same save would drop it.
+            if ($this->isFlagged && $this->handsOverModeration()) {
+                if ($this->changes($guild, $icon instanceof UploadedFile)) {
+                    $validator->errors()->add('moderator_id', self::HANDOVER_NEEDS_REVIEW);
+                }
+
+                $this->isFlagged = false;
+            }
         }];
     }
 
@@ -112,6 +123,25 @@ final class UpdateGuildRequest extends FormRequest
     public function isFlagged(): bool
     {
         return $this->isFlagged;
+    }
+
+    private function handsOverModeration(): bool
+    {
+        $moderator = $this->moderator();
+
+        return $moderator instanceof User && $moderator->id !== $this->user()?->id;
+    }
+
+    /**
+     * Whether the save changes anything about the guild itself, rather than only who moderates it.
+     */
+    private function changes(Guild $guild, bool $hasIcon): bool
+    {
+        return $hasIcon
+            || ($this->boolean('remove_icon') && $guild->icon_path !== null)
+            || $this->string('name')->value() !== $guild->name
+            || $this->string('description')->value() !== $guild->description
+            || $this->string('emoji')->value() !== $guild->emoji;
     }
 
     /**

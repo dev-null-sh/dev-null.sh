@@ -21,6 +21,7 @@ use App\Events\ProfilesUpdated;
 use App\Events\UsersUpdated;
 use App\Exceptions\GuildModeratorRemoved;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Requests\UpdateGuildRequest;
 use App\Models\Commit;
 use App\Models\Guild;
 use App\Models\GuildReport;
@@ -1369,7 +1370,7 @@ it('refuses to create a guild once a handover filled the creator up after valida
         ->and(Guild::query()->where('user_id', $creator->id)->count())->toBe(Guild::MAX_PER_USER);
 });
 
-it('hands moderation over right away while a flagged edit waits, and drops the edit once approved', function (): void {
+it('refuses a handover saved with changes that wait for review, but hands over unchanged flagged text right away', function (): void {
     $moderator = User::factory()->create(['handle' => 'admin']);
     $member = User::factory()->create();
     $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs', 'name' => 'Jobs', 'description' => 'Hiring.', 'emoji' => '💻']);
@@ -1378,14 +1379,15 @@ it('hands moderation over right away while a flagged edit waits, and drops the e
     $this->mock(ModerationProvider::class)->shouldReceive('moderate')->andReturn(['harassment' => 0.7]);
 
     $this->actingAs($moderator)->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Flagged words.', 'emoji' => '💼', 'remove_icon' => false, 'moderator_id' => $member->id])
-        ->assertRedirectToRoute('guild.show', 'jobs');
+        ->assertSessionHasErrors(['moderator_id' => UpdateGuildRequest::HANDOVER_NEEDS_REVIEW]);
 
-    expect($guild->fresh())->user_id->toBe($member->id)->description->toBe('Hiring.')->emoji->toBe('💻');
-    $submission = GuildSubmission::query()->sole();
-    expect($submission)->user_id->toBe($moderator->id)->description->toBe('Flagged words.');
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe('Hiring.')->emoji->toBe('💻');
+    expect(GuildSubmission::query()->exists())->toBeFalse();
 
-    $this->post(route('guild-submission-approval.store', $submission))->assertRedirect();
+    $this->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Hiring.', 'emoji' => '💻', 'remove_icon' => false, 'moderator_id' => $member->id])
+        ->assertRedirectToRoute('guild.show', 'jobs')
+        ->assertSessionHasNoErrors();
 
     expect($guild->fresh())->user_id->toBe($member->id)->description->toBe('Hiring.');
-    $this->assertModelMissing($submission);
+    expect(GuildSubmission::query()->exists())->toBeFalse();
 });
