@@ -7,6 +7,9 @@ namespace App\Http\Controllers;
 use App\Actions\CreateGuild;
 use App\Actions\UpdateGuild;
 use App\Enums\UserUpdate;
+use App\Exceptions\GuildModeratorLimitReached;
+use App\Exceptions\GuildModeratorNotMember;
+use App\Exceptions\GuildModeratorPreviouslyRemoved;
 use App\Exceptions\GuildModeratorRemoved;
 use App\Http\Requests\CreateGuildRequest;
 use App\Http\Requests\ListGuildsRequest;
@@ -49,6 +52,8 @@ final readonly class GuildController
             $guild = $action->handle($user, $request->string('handle')->value(), $request->string('name')->value(), $request->string('description')->value(), $request->string('emoji')->value(), $icon, $request->isFlagged());
         } catch (GuildModeratorRemoved) {
             return back()->withErrors(['handle' => CreateGuildRequest::RECLAIM_REFUSED]);
+        } catch (GuildModeratorLimitReached) {
+            return back()->withErrors(['handle' => 'You can create up to '.Guild::MAX_PER_USER.' guilds.']);
         }
 
         if ($guild instanceof GuildSubmission) {
@@ -84,9 +89,15 @@ final readonly class GuildController
         assert($icon instanceof UploadedFile || $icon === null);
 
         try {
-            $action->handle($guild, $user, $request->string('name')->value(), $request->string('description')->value(), $request->string('emoji')->value(), $icon, $request->boolean('remove_icon'), $request->isFlagged());
+            $action->handle($guild, $user, $request->string('name')->value(), $request->string('description')->value(), $request->string('emoji')->value(), $icon, $request->boolean('remove_icon'), $request->isFlagged(), $request->moderator());
         } catch (GuildModeratorRemoved) {
             return back()->withErrors(['description' => 'You no longer moderate this guild.']);
+        } catch (GuildModeratorNotMember) {
+            return back()->withErrors(['moderator_id' => 'Pick a member of this guild.']);
+        } catch (GuildModeratorPreviouslyRemoved) {
+            return back()->withErrors(['moderator_id' => UpdateGuildRequest::MODERATOR_REMOVED]);
+        } catch (GuildModeratorLimitReached) {
+            return back()->withErrors(['moderator_id' => UpdateGuildRequest::moderatorLimitMessage()]);
         }
 
         if ($request->isFlagged()) {

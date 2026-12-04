@@ -37,6 +37,11 @@ final class Guild extends Model
 
     use HasUuids;
 
+    /**
+     * How many guilds one person can moderate, counting the ones they created and the ones handed to them.
+     */
+    public const int MAX_PER_USER = 100;
+
     /** @return HasMany<Commit, $this> */
     public function commits(): HasMany
     {
