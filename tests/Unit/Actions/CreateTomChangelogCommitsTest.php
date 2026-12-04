@@ -197,6 +197,36 @@ it('picks up from the commit it failed on', function (): void {
         ->and(Cache::get(CreateTomChangelogCommits::LastAnnouncedKey))->toBe(productionSha(3));
 });
 
+it('does not post again about a change it posted about before it could save where it got to', function (): void {
+    ChangelogWriter::fake(['Three.'])->preventStrayPrompts();
+    $github = $this->mock(GitHubProvider::class);
+    $github->shouldReceive('commits')->once()->andReturn([
+        productionCommit(3, 'feat: three (#3)', [2]),
+        productionCommit(2, 'feat: two (#2)', [1]),
+        productionCommit(1, 'feat: one (#1)', []),
+    ]);
+    $github->shouldReceive('pullRequest')->with('dev-null-sh/dev-null.sh', 3)->once()->andReturnNull();
+    Commit::factory()->for($this->tom)->create(['body' => "Two.\n\nBy someone: https://github.com/dev-null-sh/dev-null.sh/pull/2"]);
+    Cache::forever(CreateTomChangelogCommits::LastAnnouncedKey, productionSha(1));
+
+    resolve(CreateTomChangelogCommits::class)->handle();
+
+    expect(Commit::query()->oldest('id')->pluck('body')->map(fn (string $body): string => strtok($body, "\n"))->all())->toBe(['Two.', 'Three.'])
+        ->and(Cache::get(CreateTomChangelogCommits::LastAnnouncedKey))->toBe(productionSha(3));
+});
+
+it('leaves the changes to a run that is still going', function (): void {
+    $this->mock(GitHubProvider::class)->shouldNotReceive('commits');
+    Cache::forever(CreateTomChangelogCommits::LastAnnouncedKey, productionSha(1));
+    $lock = Cache::lock(CreateTomChangelogCommits::ProcessingLock, 60);
+    $lock->get();
+
+    resolve(CreateTomChangelogCommits::class)->handle();
+
+    expect(Cache::get(CreateTomChangelogCommits::LastAnnouncedKey))->toBe(productionSha(1));
+    $lock->release();
+});
+
 it('does nothing without Tom', function (): void {
     $this->tom->delete();
     $this->mock(GitHubProvider::class)->shouldNotReceive('commits');

@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Ai\Agents\ChangelogWriter;
 use App\Contracts\Services\GitHubProvider;
+use App\Models\Commit;
 use App\Models\User;
 use App\Queries\ChangelogQuery;
 use App\Queries\TomQuery;
@@ -21,6 +22,13 @@ use RuntimeException;
 final readonly class CreateTomChangelogCommits
 {
     public const string LastAnnouncedKey = 'tom:changelog:last-announced-sha';
+
+    /**
+     * Held for the whole run and a minute past the job's timeout, so two runs never read the same cursor at once.
+     */
+    public const string ProcessingLock = 'tom:changelog:processing';
+
+    private const int ProcessingLockSeconds = 960;
 
     private const int MaxDescriptionLength = 4000;
 
@@ -40,9 +48,15 @@ final readonly class CreateTomChangelogCommits
      * is worth telling people about. The first run, or one that can't find where the last left off in the latest
      * thousand commits, only remembers where production is now, so Tom never floods the log with old changes.
      *
-     * Where he got to is saved after every change, so a failure picks up from the change it failed on.
+     * Where he got to is saved after every change, so a failure picks up from the change it failed on. A run that
+     * finds another still going leaves the changes to it.
      */
     public function handle(): void
+    {
+        Cache::lock(self::ProcessingLock, self::ProcessingLockSeconds)->get($this->announceSinceLast(...));
+    }
+
+    private function announceSinceLast(): void
     {
         $tom = $this->tomQuery->get();
 
@@ -74,12 +88,19 @@ final readonly class CreateTomChangelogCommits
 
     /**
      * A classifier decides whether people using /dev/null would notice the change before Tom is asked to explain it,
-     * so tests, tooling and refactors cost neither a post nor a prompt.
+     * so tests, tooling and refactors cost neither a post nor a prompt. A change Tom already posted about, when a run
+     * stopped between his post and saving where he got to, isn't posted again.
      *
      * @param  ChangelogCommit  $commit
      */
     private function announce(User $tom, array $commit): void
     {
+        $url = $commit['pull_request']['url'] ?? $commit['url'];
+
+        if (Commit::query()->where('user_id', $tom->id)->whereNull('parent_id')->where('body', 'like', '%'.$url)->exists()) {
+            return;
+        }
+
         $number = $commit['pull_request']['number'] ?? null;
         $pullRequest = $number === null ? null : $this->github->pullRequest(config()->string('services.github.repository'), $number);
         $description = $pullRequest['description'] ?? null;
@@ -110,8 +131,6 @@ final readonly class CreateTomChangelogCommits
         if ($explanation === '') {
             throw new RuntimeException('Tom returned an empty changelog commit.');
         }
-
-        $url = $commit['pull_request']['url'] ?? $commit['url'];
 
         $this->createCommit->handle($tom, Str::limit($explanation, self::MaxExplanationLength)."\n\n".$this->credit($commit, $pullRequest).' '.$url);
     }
