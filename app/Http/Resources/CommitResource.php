@@ -78,6 +78,7 @@ final class CommitResource extends JsonResource
             'created_at' => $this->created_at->toIso8601ZuluString(),
             'stars_count' => $this->whenCounted('stars'),
             'replies_count' => $this->whenCounted('replies'),
+            'views_count' => $this->views_count,
             'link_preview' => $this->whenLoaded('linkPreview'),
             'images' => $this->whenLoaded('images', fn (): mixed => $this->status === CommitStatus::Approved || ! $this->imagesAreVisibleTo($request->user())
                 ? $this->images

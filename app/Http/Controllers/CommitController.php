@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\CreateCommit;
 use App\Actions\DeleteCommit;
+use App\Actions\RecordCommitView;
 use App\Dto\ThreadContinuation;
 use App\Enums\CommitStatus;
 use App\Exceptions\GuildPaused;
@@ -38,6 +39,8 @@ final readonly class CommitController
      */
     public function show(ShowCommitRequest $request, #[CurrentUser] ?User $currentUser, Profile $profile, Commit $commit, CommitPageQuery $page, CommitAncestorsQuery $ancestors, CommitContinuationQuery $continuation, CommitRepliesQuery $replies, LinkCommitsQuery $linkCommits, LinkPages $linkPages, PageMetadata $metadata): Response
     {
+        $recordView->handle($commit, $request->session());
+
         $focusedCommit = null;
         $getCommit = function () use (&$focusedCommit, $page, $commit, $currentUser): Commit {
             return $focusedCommit ??= $page->get($commit, $currentUser);
