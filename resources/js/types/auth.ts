@@ -53,6 +53,7 @@ export type Auth = {
     organizations: OrganizationAuthor[];
     isAdmin: boolean;
     automaticTranslation: boolean;
+    liveNotificationsEnabled: boolean;
     /**
      * The language the reader reads translations in, saved or from the browser.
      */
@@ -61,6 +62,10 @@ export type Auth = {
     termsToAccept: string | null;
     log: Log | null;
     unreadNotificationsCount: number;
+    /**
+     * The newest live-start notification, which a page hears about to play the chosen alert sound.
+     */
+    latestLiveNotificationId: string | null;
     unreadMessagesCount: number;
     remotes: {
         from: RemotesFrom;

@@ -9,11 +9,13 @@ use App\Dto\ReaderClock;
 use App\Enums\EventTheme;
 use App\Enums\Feature;
 use App\Enums\Log;
+use App\Enums\NotificationType;
 use App\Enums\RepliesPerPage;
 use App\Enums\UserUpdate;
 use App\Http\Requests\ListNotificationsRequest;
 use App\Http\Resources\ShownStreams;
 use App\Models\Commit;
+use App\Models\Notification;
 use App\Models\Organization;
 use App\Models\User;
 use App\Queries\BioProfilesQuery;
@@ -136,6 +138,7 @@ final class HandleInertiaRequests extends Middleware
                     ->all() : [], UserUpdate::Account),
                 'isAdmin' => $isAdmin,
                 'automaticTranslation' => $live(fn (): bool => $user->automatic_translation ?? true, UserUpdate::Account),
+                'liveNotificationsEnabled' => $live(fn (): bool => $user instanceof User && $user->live_notifications_enabled, UserUpdate::Account),
                 // The language translations are read in, saved or from the browser, so a change saved elsewhere reaches
                 // the translations already shown.
                 'translationLanguage' => $live(fn (): string => resolve(CommitTranslations::class)->language(), UserUpdate::Account),
@@ -144,6 +147,22 @@ final class HandleInertiaRequests extends Middleware
                 'log' => $live(fn (): ?Log => $request->user()?->log, UserUpdate::Account),
                 // Each browser filters notifications its own way, and reloading the count goes through its cookie.
                 'unreadNotificationsCount' => $live(fn (): int => $user instanceof User ? resolve(NotificationGroupsQuery::class)->unreadCount($user, ListNotificationsRequest::rememberedType($request, $user)) : 0, UserUpdate::Notifications),
+                // The browser plays the live sound when this changes, so it needs the newest one even once read.
+                'latestLiveNotificationId' => $live(function () use ($user): ?string {
+                    if (! $user instanceof User) {
+                        return null;
+                    }
+
+                    $id = Notification::query()
+                        ->where('recipient_id', $user->id)
+                        ->where('type', NotificationType::LiveStarted)
+                        ->relevant()
+                        ->latest()
+                        ->latest('id')
+                        ->value('id');
+
+                    return is_string($id) ? $id : null;
+                }, UserUpdate::Notifications),
                 'unreadMessagesCount' => $live(fn (): int => $user?->remotes_enabled ? resolve(ConversationsQuery::class)->unreadCount($user) : 0, UserUpdate::Messages, UserUpdate::Inbox),
                 'remotes' => $live(fn (): ?array => $user?->remotes_enabled ? [
                     'from' => $user->remotes_from,
