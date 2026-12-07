@@ -66,3 +66,31 @@ export function hintedCommand(body: string): IssueCommand | null {
 
     return issueCommands.find((command) => command.kind === kind) ?? null;
 }
+
+/**
+ * The title an issue draft opens with, as the server picks it: its first top-level heading outside fenced code, or else
+ * its first line, cut to GitHub's 256 characters.
+ */
+export function issueTitle(body: string): string {
+    let fence: string | null = null;
+
+    for (const line of body.split('\n')) {
+        const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+
+        if (fence !== null) {
+            if (marker?.[0] === fence[0] && marker.length >= fence.length) {
+                fence = null;
+            }
+        } else if (marker !== undefined) {
+            fence = marker;
+        } else {
+            const heading = /^ {0,3}# +(.+?)(?: +#+)? *$/.exec(line);
+
+            if (heading) {
+                return heading[1].trim().slice(0, 256);
+            }
+        }
+    }
+
+    return body.split('\n', 1)[0].trim().slice(0, 256);
+}
