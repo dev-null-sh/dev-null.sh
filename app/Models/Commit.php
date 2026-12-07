@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Dto\NataNullersScore;
 use App\Enums\CommitStatus;
 use App\Queries\CommitBuilder;
 use App\Services\CommitBodies;
@@ -42,6 +43,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property-read list<string>|null $ai_categories
  * @property-read list<float>|null $embedding
  * @property-read CarbonInterface|null $headlines_classified_at
+ * @property-read CarbonInterface|null $nata_nullers_verified_at
  * @property-read CarbonInterface $created_at
  * @property-read CarbonInterface $updated_at
  * @property-read CarbonInterface|null $deleted_at
@@ -74,6 +76,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'ai_categories',
     'embedding',
     'headlines_classified_at',
+    'nata_nullers_verified_at',
 ])]
 #[UseEloquentBuilder(CommitBuilder::class)]
 final class Commit extends Model
@@ -144,6 +147,7 @@ final class Commit extends Model
             'ai_categories' => 'array',
             'embedding' => AsVector::class,
             'headlines_classified_at' => 'datetime',
+            'nata_nullers_verified_at' => 'datetime',
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
             'deleted_at' => 'datetime',
@@ -169,7 +173,42 @@ final class Commit extends Model
             $this->segments = resolve(CommitBodies::class)->segments($this->body);
         }
 
-        return [...parent::toArray(), ...$this->segments, 'is_checking' => $this->isBeingChecked()];
+        $segments = $this->segments;
+        $score = $this->nataNullersScore();
+
+        // A verified score is drawn as a card, which is short enough never to need a preview.
+        if ($score instanceof NataNullersScore) {
+            $segments = [
+                'body_segments' => NataNullersScore::markBlock($segments['body_segments'], $score->score),
+                'preview_segments' => null,
+            ];
+        }
+
+        return [...parent::toArray(), ...$segments, 'is_checking' => $this->isBeingChecked()];
+    }
+
+    /**
+     * The score the app signed for this commit, once its signature has been checked. Read from the body each time, so a
+     * body that has since been cleared no longer shows one.
+     */
+    public function nataNullersScore(): ?NataNullersScore
+    {
+        return $this->nata_nullers_verified_at === null ? null : NataNullersScore::fromBody($this->body);
+    }
+
+    /**
+     * The body as link previews show it: a verified score's block is gibberish, so only its sentence is kept, or a
+     * line about the score when the sentence is gone.
+     */
+    public function previewBody(): string
+    {
+        $score = $this->nataNullersScore();
+
+        if (! $score instanceof NataNullersScore) {
+            return $this->body;
+        }
+
+        return NataNullersScore::withoutBlock($this->body) ?: 'A high score of '.number_format($score->score).' on Nata Nu//ers';
     }
 
     /**
@@ -401,11 +440,18 @@ final class Commit extends Model
      */
     public function openGraphImageVersion(): string
     {
-        return hash('xxh3', (string) json_encode([
+        $drawn = [
             $this->body,
             $this->replies_count,
             [$this->author?->name, $this->author?->handle, $this->author?->avatar_url, $this->author?->owner()?->lane()],
             $this->parent?->author?->handle,
-        ]));
+        ];
+
+        // Only appended for a score card, so every other commit keeps the version its image was cached under.
+        if (($score = $this->nataNullersScore()) instanceof NataNullersScore) {
+            $drawn[] = $score->score;
+        }
+
+        return hash('xxh3', (string) json_encode($drawn));
     }
 }

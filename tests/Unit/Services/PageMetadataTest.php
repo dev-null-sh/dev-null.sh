@@ -133,3 +133,39 @@ it('describes an organization without a name, description, avatar, or website of
         ->and($metadata['structuredData']['mainEntity'])->not->toHaveKeys(['description', 'image'])
         ->and($metadata['structuredData']['mainEntity']['sameAs'])->toBe(['https://github.com/laravel']);
 });
+
+it('keeps a verified Nata Nu//ers score block out of the link preview', function (string $body, string $text): void {
+    $commit = Commit::factory()->create(['body' => $body, 'nata_nullers_verified_at' => now()]);
+    $commit->loadPublicPreview()->loadCount('stars');
+
+    $metadata = resolve(PageMetadata::class)->commit($commit);
+
+    expect($metadata['title'])->toBe($commit->author->nameWithHandle().' on /dev/null: “'.$text.'”')
+        ->and($metadata['description'])->toBe($text);
+})->with(function (): array {
+    $body = "i got a new high score on Nata Nu//ers: 50\n\n```nata-nullers\nv1.0e8a1c52-6f0b-4d4e-9d36-4d2f6f3d9a10.50.1795999711.QUJD\n```";
+
+    return [
+        'with a sentence' => [$body, 'i got a new high score on Nata Nu//ers: 50'],
+        'without a sentence' => [mb_trim(mb_substr($body, (int) mb_strpos($body, '```'))), 'A high score of 50 on Nata Nu//ers'],
+    ];
+});
+
+it('keeps a verified score block out of the structured data text', function (): void {
+    $commit = Commit::factory()->create(['body' => "i got a new high score on Nata Nu//ers: 50\n\n```nata-nullers\nv1.0e8a1c52-6f0b-4d4e-9d36-4d2f6f3d9a10.50.1795999711.QUJD\n```", 'nata_nullers_verified_at' => now()]);
+    $reply = Commit::factory()->for($commit, 'parent')->create(['body' => "i got a new high score on Nata Nu//ers: 50\n\n```nata-nullers\nv1.0e8a1c52-6f0b-4d4e-9d36-4d2f6f3d9a10.50.1795999711.QUJD\n```", 'nata_nullers_verified_at' => now()]);
+    $commit->loadPublicPreview()->loadCount('stars');
+    $reply->loadPublicPreview();
+
+    $structuredData = resolve(PageMetadata::class)->commit($commit, [$reply])['structuredData'];
+
+    expect($structuredData['text'])->toBe('i got a new high score on Nata Nu//ers: 50')
+        ->and($structuredData['comment'][0]['text'])->toBe('i got a new high score on Nata Nu//ers: 50');
+});
+
+it('keeps the score block in the link preview of an unverified commit', function (): void {
+    $commit = Commit::factory()->create(['body' => "i got a new high score on Nata Nu//ers: 50\n\n```nata-nullers\nv1.0e8a1c52-6f0b-4d4e-9d36-4d2f6f3d9a10.50.1795999711.QUJD\n```"]);
+    $commit->loadPublicPreview()->loadCount('stars');
+
+    expect(resolve(PageMetadata::class)->commit($commit)['description'])->toContain('```nata-nullers');
+});

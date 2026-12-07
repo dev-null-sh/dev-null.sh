@@ -490,3 +490,25 @@ test('shows an organization that replied, quoted or mentioned as itself: square,
     assert.match(item, /href="\/@laravel"/);
     assert.doesNotMatch(item, /Follow/);
 });
+
+test('both excerpts of a score commit hide its card', async () => {
+    const commit = {
+        ...notification.commit,
+        body_segments: [
+            {
+                type: 'block',
+                language: 'nata-nullers',
+                filename: null,
+                html: '<pre></pre>',
+                score: 50,
+            },
+        ],
+    };
+    const body = await render([
+        { ...notification, commit },
+        { ...notification, type: 'starred', commit },
+    ] as unknown as NotificationGroup[]);
+
+    assert.equal(body.match(/data-nata-nullers\]\]:hidden/g)?.length, 2);
+    assert.equal(body.match(/<div data-nata-nullers/g)?.length, 2);
+});
