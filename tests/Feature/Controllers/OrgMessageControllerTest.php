@@ -112,6 +112,32 @@ it('replies only to messages in the history the member can see', function (): vo
         ->assertJsonPath('message.reply_to.body', 'welcome taylor');
 });
 
+it('leaves out what a message replies to when it is from before the member history', function (): void {
+    $mark = User::factory()->create();
+    [$nuno, $taylor] = followersOf($mark, 2);
+    $org = createOrg($mark, [$nuno]);
+    $question = pushToOrg($nuno, $org, 'where does the deploy key live?');
+    $runbook = pushToOrg($nuno, $org, 'deploy runbook');
+    $this->actingAs($mark)->postJson(route('org-member.store', $org), ['members' => [$taylor->handle], 'share_history' => false])->assertNoContent();
+    $this->putJson(route('message-pin.update', $runbook))->assertOk();
+    // Mark, who sees the whole history, answers a question Taylor was never given...
+    $answer = $this->postJson(route('org-message.store', $org), ['body' => 'in the vault', 'client_id' => Str::uuid()->toString(), 'reply_to_id' => $question->id])
+        ->assertCreated()->json('message.id');
+    $thanks = $this->postJson(route('org-message.store', $org), ['body' => 'read it first', 'client_id' => Str::uuid()->toString(), 'reply_to_id' => $runbook->id])
+        ->assertCreated()->json('message.id');
+
+    $thread = $this->actingAs($taylor)->getJson(route('org-message.index', $org))->assertOk();
+    $messages = collect($thread->json('messages'))->keyBy('id');
+
+    expect($messages[$answer])->not->toHaveKeys(['reply_to', 'reply_to_id'])
+        ->and($messages[$answer]['body'])->toBe('in the vault')
+        ->and($thread->getContent())->not->toContain('where does the deploy key live?')
+        ->and($messages[$thanks]['reply_to']['body'])->toBe('deploy runbook');
+
+    $this->actingAs($nuno)->getJson(route('org-message.index', $org))
+        ->assertJsonFragment(['body' => 'where does the deploy key live?']);
+});
+
 it('pushes images and the link card the member chose', function (?string $choice, ?string $url): void {
     Queue::fake();
     Storage::fake();
