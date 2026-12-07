@@ -61,6 +61,13 @@ export type BodySegment =
     | { type: 'text'; text: string }
     | { type: 'code'; code: string }
     | {
+          type: 'image';
+          index: number;
+          alt: string | null;
+          // How much of the image a feed shows when its bottom is faded and clipped.
+          visibleHeight?: number;
+      }
+    | {
           type: 'block';
           language: string | null;
           filename: string | null;
@@ -78,6 +85,7 @@ export type CommitTranslation = {
         body_segments: BodySegment[];
         preview_segments: BodySegment[] | null;
         guild_mentions?: GuildMentions;
+        feed_segments: BodySegment[] | null;
     } | null;
 };
 
@@ -107,6 +115,7 @@ export type Commit = {
     organization_mentions?: Record<string, string> | null;
     body_segments: BodySegment[];
     preview_segments: BodySegment[] | null;
+    feed_segments: BodySegment[] | null;
     translation?: CommitTranslation | null;
     status: CommitStatus;
     is_checking?: boolean;
@@ -144,6 +153,7 @@ export type QuotedCommit = Pick<
     | 'body'
     | 'body_segments'
     | 'preview_segments'
+    | 'feed_segments'
     | 'guild_mentions'
     | 'status'
     | 'is_checking'
