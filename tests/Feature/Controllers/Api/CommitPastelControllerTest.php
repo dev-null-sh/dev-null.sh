@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Enums\OrganizationRole;
 use App\Models\Commit;
+use App\Models\Organization;
 use App\Models\User;
 
 beforeEach(function (): void {
@@ -143,4 +145,102 @@ it('keeps the pastéis minute limit apart from the other signed-in limits', func
 
     signedApiRequest($this->keyPair, 'POST', route('api-issue.store'))->assertUnprocessable();
     signedApiRequest($this->keyPair, 'POST', route('api-organization-admin.store', 'nobody-here'))->assertNotFound();
+});
+
+it('lists who gave their commit pastéis, latest first, with how many each gave, as the web does', function (): void {
+    $commit = Commit::factory()->for($this->user)->create();
+    $first = User::factory()->create(['handle' => 'first']);
+    $second = User::factory()->create(['handle' => 'second']);
+
+    $commit->pastelGivers()->attach($first, ['count' => 3, 'updated_at' => now()->subMinute()]);
+    $commit->pastelGivers()->attach($second, ['count' => 1]);
+    Commit::factory()->for($this->user)->create()->pastelGivers()->attach(User::factory()->create(), ['count' => 1]);
+
+    $response = signedApiRequest($this->keyPair, 'GET', route('api-commit-pastel.index', $commit));
+
+    $response->assertOk()
+        ->assertJsonPath('data.0.id', $second->id)
+        ->assertJsonPath('data.0.handle', 'second')
+        ->assertJsonPath('data.0.lane', $second->lane())
+        ->assertJsonPath('data.0.pasteis', 1)
+        ->assertJsonMissingPath('data.0.pivot')
+        ->assertJsonMissingPath('data.0.email')
+        ->assertJsonPath('data.1.handle', 'first')
+        ->assertJsonPath('data.1.pasteis', 3)
+        ->assertJsonCount(2, 'data')
+        ->assertJsonPath('meta.next_cursor', null);
+});
+
+it('moves a giver to the top of the list when they give again', function (): void {
+    $commit = Commit::factory()->for($this->user)->create();
+    $earlier = User::factory()->create(['pasteis_mode' => true]);
+    $later = User::factory()->create(['pasteis_mode' => true]);
+
+    signedApiRequest(apiKeyPairFor($earlier), 'POST', route('api-commit-pastel.store', $commit))->assertOk();
+    $this->travel(1)->minute();
+    signedApiRequest(apiKeyPairFor($later), 'POST', route('api-commit-pastel.store', $commit))->assertOk();
+    $this->travel(1)->minute();
+    signedApiRequest(apiKeyPairFor($earlier), 'POST', route('api-commit-pastel.store', $commit))->assertOk();
+
+    signedApiRequest($this->keyPair, 'GET', route('api-commit-pastel.index', $commit))
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $earlier->id)
+        ->assertJsonPath('data.0.pasteis', 2)
+        ->assertJsonPath('data.1.id', $later->id)
+        ->assertJsonPath('data.1.pasteis', 1);
+});
+
+it('lists who gave their commit pastéis 20 a page', function (): void {
+    $commit = Commit::factory()->for($this->user)->create();
+
+    User::factory()->count(21)->create()->each(fn (User $giver) => $commit->pastelGivers()->attach($giver, ['count' => 1]));
+
+    $page = signedApiRequest($this->keyPair, 'GET', route('api-commit-pastel.index', $commit))
+        ->assertOk()
+        ->assertJsonCount(20, 'data');
+
+    signedApiRequest($this->keyPair, 'GET', route('api-commit-pastel.index', ['commit' => $commit, 'cursor' => $page->json('meta.next_cursor')]))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('meta.next_cursor', null);
+});
+
+it('leaves out who gave their commit pastéis across a block in either direction', function (bool $userBlocks): void {
+    $commit = Commit::factory()->for($this->user)->create();
+    $blocked = User::factory()->create();
+
+    $commit->pastelGivers()->attach($blocked, ['count' => 1]);
+    $userBlocks ? $this->user->blocking()->attach($blocked) : $blocked->blocking()->attach($this->user);
+
+    signedApiRequest($this->keyPair, 'GET', route('api-commit-pastel.index', $commit))
+        ->assertOk()
+        ->assertJsonCount(0, 'data');
+})->with([true, false]);
+
+it('lists who gave pastéis to a commit of an organization the user is a member of, whoever posted it', function (): void {
+    $organization = Organization::factory()->create();
+    $organization->members()->attach($this->user->id, ['role' => OrganizationRole::Member]);
+    $commit = Commit::factory()->create(['author_id' => $organization->id]);
+    $giver = User::factory()->create();
+
+    $commit->pastelGivers()->attach($giver, ['count' => 2]);
+
+    signedApiRequest($this->keyPair, 'GET', route('api-commit-pastel.index', $commit))
+        ->assertOk()
+        ->assertJsonPath('data.0.id', $giver->id)
+        ->assertJsonPath('data.0.pasteis', 2);
+});
+
+it('may not list who gave pastéis to the commit of someone else', function (): void {
+    $commit = Commit::factory()->create();
+
+    $commit->pastelGivers()->attach(User::factory()->create(), ['count' => 1]);
+
+    signedApiRequest($this->keyPair, 'GET', route('api-commit-pastel.index', $commit))
+        ->assertNotFound();
+});
+
+it('rejects listing who gave a commit pastéis without a signature', function (): void {
+    $this->getJson(route('api-commit-pastel.index', Commit::factory()->for($this->user)->create()))
+        ->assertUnauthorized();
 });
