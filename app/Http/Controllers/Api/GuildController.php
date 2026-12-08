@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Actions\CreateGuild;
 use App\Actions\UpdateGuild;
+use App\Exceptions\GuildModeratorLimitReached;
 use App\Exceptions\GuildModeratorRemoved;
 use App\Http\Requests\CreateApiGuildRequest;
 use App\Http\Requests\CreateGuildRequest;
@@ -47,6 +48,8 @@ final readonly class GuildController
             $guild = $action->handle($user, $request->string('handle')->value(), $request->string('name')->value(), $request->string('description')->value(), $request->string('emoji')->value(), $icon, $request->isFlagged());
         } catch (GuildModeratorRemoved) {
             return $this->handleRefused(CreateGuildRequest::RECLAIM_REFUSED);
+        } catch (GuildModeratorLimitReached) {
+            return $this->handleRefused('You can create up to '.Guild::MAX_PER_USER.' guilds.');
         }
 
         if ($guild instanceof GuildSubmission) {
