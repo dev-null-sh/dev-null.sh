@@ -1,8 +1,10 @@
 import { router, useHttp, usePage } from '@inertiajs/react';
 import { useEffect, useEffectEvent, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { store } from '@/actions/App/Http/Controllers/CommitPastelController';
 import { ActionTooltip } from '@/components/action-tooltip';
+import { CommitPastelGiversDialog } from '@/components/commit-pastel-givers-dialog';
 import { useCommitNotFound } from '@/hooks/use-deleted-resources';
 import { useNow } from '@/hooks/use-now';
 import { refreshSharedState, useSharedState } from '@/hooks/use-shared-state';
@@ -71,7 +73,7 @@ export function CommitPastelButton({
 
     const userId = auth.user.id;
     const isOwn = commit.author.id === userId;
-    const readOnly = isOwn || commit.status !== 'approved';
+    const readOnly = commit.status !== 'approved';
     const label = `${formatExactCount(count)} ${count === 1 ? 'pastel' : 'pastéis'}`;
 
     const award = async () => {
@@ -185,6 +187,19 @@ export function CommitPastelButton({
         className,
     );
 
+    if (isOwn) {
+        return (
+            <PastelCount
+                commit={commit}
+                count={count}
+                label={label}
+                className={classes}
+            >
+                {content}
+            </PastelCount>
+        );
+    }
+
     return (
         <ActionTooltip
             label={
@@ -216,6 +231,45 @@ export function CommitPastelButton({
                     {content}
                 </button>
             )}
+        </ActionTooltip>
+    );
+}
+
+/**
+ * Authors can't give their own commits pastéis, so they see how many others gave, and who gave them.
+ */
+function PastelCount({
+    commit,
+    count,
+    label,
+    className,
+    children,
+}: {
+    commit: Commit;
+    count: number;
+    label: string;
+    className: string;
+    children: ReactNode;
+}) {
+    const description =
+        count === 0 ? 'No pastéis yet' : `${label}, show who gave them`;
+
+    return (
+        <ActionTooltip label={description}>
+            <CommitPastelGiversDialog commit={commit} count={count}>
+                <button
+                    type="button"
+                    disabled={count === 0}
+                    aria-label={description}
+                    className={cn(
+                        className,
+                        'transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground',
+                    )}
+                    data-test="own-pastel-count"
+                >
+                    {children}
+                </button>
+            </CommitPastelGiversDialog>
         </ActionTooltip>
     );
 }

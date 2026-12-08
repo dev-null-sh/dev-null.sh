@@ -510,6 +510,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('commits/{commit}/star', [CommitStarController::class, 'store'])
         ->middleware('throttle:stars')
         ->name('commit-star.store');
+    Route::get('commits/{commit}/pasteis', [CommitPastelController::class, 'index'])
+        ->name('commit-pastel.index');
     Route::post('commits/{commit}/pasteis', [CommitPastelController::class, 'store'])
         ->middleware('throttle:60,1,pasteis:')
         ->name('commit-pastel.store');

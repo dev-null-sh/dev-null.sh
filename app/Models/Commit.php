@@ -51,6 +51,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property-read User|null $user
  * @property-read Profile|null $author
  * @property-read Collection<int, User> $stars
+ * @property-read Collection<int, User> $pastelGivers
  * @property-read Commit|null $parent
  * @property-read Collection<int, Commit> $replies
  * @property-read int $replies_count
@@ -197,6 +198,16 @@ final class Commit extends Model
     public function stars(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'stars')->withTimestamps();
+    }
+
+    /**
+     * Who gave the commit pastéis, with how many each gave as the pivot's count.
+     *
+     * @return BelongsToMany<User, $this>
+     */
+    public function pastelGivers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'commit_pasteis')->withPivot('count')->withTimestamps();
     }
 
     /**
