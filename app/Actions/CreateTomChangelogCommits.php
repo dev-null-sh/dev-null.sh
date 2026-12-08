@@ -89,7 +89,7 @@ final readonly class CreateTomChangelogCommits
     /**
      * A classifier decides whether people using /dev/null would notice the change before Tom is asked to explain it,
      * so tests, tooling and refactors cost neither a post nor a prompt. A change Tom already posted about, when a run
-     * stopped between his post and saving where he got to, isn't posted again.
+     * stopped between his post and saving where he got to, isn't posted again, even when his post was deleted since.
      *
      * @param  ChangelogCommit  $commit
      */
@@ -97,7 +97,7 @@ final readonly class CreateTomChangelogCommits
     {
         $url = $commit['pull_request']['url'] ?? $commit['url'];
 
-        if (Commit::query()->where('user_id', $tom->id)->whereNull('parent_id')->where('body', 'like', '%'.$url)->exists()) {
+        if (Commit::withTrashed()->where('user_id', $tom->id)->whereNull('parent_id')->where('body', 'like', '%'.$url)->exists()) {
             return;
         }
 

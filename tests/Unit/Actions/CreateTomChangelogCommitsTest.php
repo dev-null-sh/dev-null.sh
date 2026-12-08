@@ -106,10 +106,13 @@ it('remembers it looked at a change nobody would notice, without asking Tom', fu
     ChangelogWriter::assertNeverPrompted();
 });
 
-it("builds Tom's changelog instructions from the persona his replies use", function (): void {
-    expect(new ChangelogWriter()->instructions())
+it("builds Tom's changelog instructions from the persona his replies use, without thinking", function (): void {
+    $writer = new ChangelogWriter();
+
+    expect($writer->instructions())
         ->toStartWith(mb_trim(view('ai.agents.tom.persona', ['botMention' => '@tom'])->render()))
-        ->toContain('Explain it to them in one public post.');
+        ->toContain('Explain it to them in one public post.')
+        ->and($writer->providerOptions('opencode'))->toBe(['thinking' => ['type' => 'disabled']]);
 });
 
 it('posts nothing when production has not moved', function (): void {
@@ -213,6 +216,45 @@ it('does not post again about a change it posted about before it could save wher
 
     expect(Commit::query()->oldest('id')->pluck('body')->map(fn (string $body): string => strtok($body, "\n"))->all())->toBe(['Two.', 'Three.'])
         ->and(Cache::get(CreateTomChangelogCommits::LastAnnouncedKey))->toBe(productionSha(3));
+});
+
+it('does not post again about a change whose post was deleted before it could save where it got to', function (): void {
+    ChangelogWriter::fake()->preventStrayPrompts();
+    $this->mock(GitHubProvider::class)->shouldReceive('commits')->once()->andReturn([
+        productionCommit(2, 'feat: two (#2)', [1]),
+        productionCommit(1, 'feat: one (#1)', []),
+    ]);
+    Commit::factory()->for($this->tom)->create(['body' => "Two.\n\nBy someone: https://github.com/dev-null-sh/dev-null.sh/pull/2"])->delete();
+    Cache::forever(CreateTomChangelogCommits::LastAnnouncedKey, productionSha(1));
+
+    resolve(CreateTomChangelogCommits::class)->handle();
+
+    expect(Commit::query()->count())->toBe(0)
+        ->and(Cache::get(CreateTomChangelogCommits::LastAnnouncedKey))->toBe(productionSha(2));
+    ChangelogWriter::assertNeverPrompted();
+});
+
+it('fails without posting or moving on when Tom writes nothing', function (): void {
+    ChangelogWriter::fake(["  \n "])->preventStrayPrompts();
+    $github = $this->mock(GitHubProvider::class);
+    $github->shouldReceive('commits')->once()->andReturn([
+        productionCommit(2, 'feat: two (#2)', [1]),
+        productionCommit(1, 'feat: one (#1)', []),
+    ]);
+    $github->shouldReceive('pullRequest')->with('dev-null-sh/dev-null.sh', 2)->once()->andReturnNull();
+    Cache::forever(CreateTomChangelogCommits::LastAnnouncedKey, productionSha(1));
+
+    expect(fn () => resolve(CreateTomChangelogCommits::class)->handle())->toThrow(RuntimeException::class, 'Tom returned an empty changelog commit.')
+        ->and(Commit::query()->count())->toBe(0)
+        ->and(Cache::get(CreateTomChangelogCommits::LastAnnouncedKey))->toBe(productionSha(1));
+});
+
+it('remembers nothing while production has no commits', function (): void {
+    $this->mock(GitHubProvider::class)->shouldReceive('commits')->once()->andReturn([]);
+
+    resolve(CreateTomChangelogCommits::class)->handle();
+
+    expect(Cache::has(CreateTomChangelogCommits::LastAnnouncedKey))->toBeFalse();
 });
 
 it('leaves the changes to a run that is still going', function (): void {
