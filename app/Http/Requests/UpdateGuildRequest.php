@@ -6,6 +6,7 @@ namespace App\Http\Requests;
 
 use App\Enums\Feature;
 use App\Models\Guild;
+use App\Models\GuildSubmission;
 use App\Models\User;
 use App\Rules\FlaggedGuild;
 use App\Services\EmojiShortcodes;
@@ -24,6 +25,8 @@ final class UpdateGuildRequest extends FormRequest
     public const string MODERATOR_REMOVED = 'This member was removed as its moderator.';
 
     public const string HANDOVER_NEEDS_REVIEW = "These changes need an admin's review first. Save them without handing moderation over.";
+
+    public const string HANDOVER_AWAITS_REVIEW = "Your earlier changes are still waiting for an admin's review. Hand moderation over once they're reviewed.";
 
     private bool $isFlagged = false;
 
@@ -145,7 +148,9 @@ final class UpdateGuildRequest extends FormRequest
     }
 
     /**
-     * Moderation can only go to someone who already joined the guild, wasn't removed from moderating it, and has room for another guild.
+     * Moderation can only go to someone who already joined the guild, wasn't removed from moderating it, and has room for
+     * another guild. It also waits for an edit the moderator queued for review, which is only published while they still
+     * moderate the guild.
      */
     private function validateModerator(Validator $validator, Guild $guild): void
     {
@@ -165,6 +170,8 @@ final class UpdateGuildRequest extends FormRequest
             $validator->errors()->add('moderator_id', self::MODERATOR_REMOVED);
         } elseif (Guild::query()->where('user_id', $moderator->id)->count() >= Guild::MAX_PER_USER) {
             $validator->errors()->add('moderator_id', self::moderatorLimitMessage());
+        } elseif (GuildSubmission::query()->where('user_id', $this->user()?->id)->where('handle', $guild->handle)->exists()) {
+            $validator->errors()->add('moderator_id', self::HANDOVER_AWAITS_REVIEW);
         }
     }
 }

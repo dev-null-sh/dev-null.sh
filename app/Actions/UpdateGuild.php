@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Enums\UserUpdate;
 use App\Events\UsersUpdated;
+use App\Exceptions\GuildHandoverAwaitsReview;
 use App\Exceptions\GuildModeratorLimitReached;
 use App\Exceptions\GuildModeratorNotMember;
 use App\Exceptions\GuildModeratorPreviouslyRemoved;
@@ -26,8 +27,9 @@ final readonly class UpdateGuild
     /**
      * The icon is an upload, or the path of one already stored, such as a reviewed submission's. A flagged edit waits for
      * review, while a handover, which the moderation doesn't read, happens right away. A new moderator must still be a
-     * member who wasn't removed from moderating it, with room for another guild, when the guild is saved; both users' rows are locked before the guild, in the
-     * same order every time, so neither can leave or take on more guilds halfway through the handover.
+     * member who wasn't removed from moderating it, with room for another guild, when the guild is saved, and no earlier
+     * edit of the user's may still wait for review; both users' rows are locked before the guild, in the same order every
+     * time, so neither can leave, take on more guilds or queue an edit halfway through the handover.
      */
     public function handle(Guild $guild, User $user, string $name, string $description, string $emoji, UploadedFile|string|null $icon, bool $removeIcon, bool $flagged = false, ?User $moderator = null): void
     {
@@ -57,6 +59,11 @@ final readonly class UpdateGuild
             // Checked again under the guild's lock, which an admin's removal takes too, so a handover validated before it can't undo it.
             if ($handover && DB::table('guild_moderator_removals')->where('github_id', $moderator->github_id)->where('handle', $guild->handle)->exists()) {
                 throw new GuildModeratorPreviouslyRemoved;
+            }
+
+            // A queued edit is only published while its author moderates the guild, and queueing one locks their row too.
+            if ($handover && GuildSubmission::query()->where('user_id', $user->id)->where('handle', $guild->handle)->exists()) {
+                throw new GuildHandoverAwaitsReview;
             }
 
             if ($flagged) {

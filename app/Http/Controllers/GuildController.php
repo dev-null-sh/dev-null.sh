@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Actions\CreateGuild;
 use App\Actions\UpdateGuild;
 use App\Enums\UserUpdate;
+use App\Exceptions\GuildHandoverAwaitsReview;
 use App\Exceptions\GuildModeratorLimitReached;
 use App\Exceptions\GuildModeratorNotMember;
 use App\Exceptions\GuildModeratorPreviouslyRemoved;
@@ -98,6 +99,8 @@ final readonly class GuildController
             return back()->withErrors(['moderator_id' => UpdateGuildRequest::MODERATOR_REMOVED]);
         } catch (GuildModeratorLimitReached) {
             return back()->withErrors(['moderator_id' => UpdateGuildRequest::moderatorLimitMessage()]);
+        } catch (GuildHandoverAwaitsReview) {
+            return back()->withErrors(['moderator_id' => UpdateGuildRequest::HANDOVER_AWAITS_REVIEW]);
         }
 
         if ($request->isFlagged()) {

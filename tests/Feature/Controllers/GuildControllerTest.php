@@ -1391,3 +1391,47 @@ it('refuses a handover saved with changes that wait for review, but hands over u
     expect($guild->fresh())->user_id->toBe($member->id)->description->toBe('Hiring.');
     expect(GuildSubmission::query()->exists())->toBeFalse();
 });
+
+it('refuses a handover while an earlier edit waits for review, and allows it once reviewed', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create();
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs', 'name' => 'Jobs', 'description' => 'Hiring.', 'emoji' => '💻']);
+    $guild->members()->attach($moderator, ['joined_at' => now()]);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $this->mock(ModerationProvider::class)->shouldReceive('moderate')->andReturn(['harassment' => 0.7]);
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Flagged words.', 'emoji' => '💻', 'remove_icon' => false])
+        ->assertRedirectToRoute('guild.show', 'jobs');
+    $submission = GuildSubmission::query()->sole();
+
+    $this->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Hiring.', 'emoji' => '💻', 'remove_icon' => false, 'moderator_id' => $member->id])
+        ->assertSessionHasErrors(['moderator_id' => UpdateGuildRequest::HANDOVER_AWAITS_REVIEW]);
+
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe('Hiring.');
+    $this->assertModelExists($submission);
+
+    resolve(CreateGuildSubmissionApproval::class)->handle($submission);
+    expect($guild->fresh()->description)->toBe('Flagged words.');
+
+    $this->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Flagged words.', 'emoji' => '💻', 'remove_icon' => false, 'moderator_id' => $member->id])
+        ->assertRedirectToRoute('guild.show', 'jobs')
+        ->assertSessionHasNoErrors();
+    expect($guild->fresh()->user_id)->toBe($member->id);
+});
+
+it('keeps the moderator and the waiting edit when an edit is queued for review after the handover was validated', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create(['handle' => 'other-admin']);
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs']);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $this->app->beforeResolving(UpdateGuild::class, function () use ($moderator): void {
+        GuildSubmission::factory()->for($moderator)->create(['handle' => 'jobs']);
+    });
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), [
+        'name' => 'Jobs', 'description' => 'Remote jobs.', 'emoji' => '🌍', 'remove_icon' => false, 'moderator_id' => $member->id,
+    ])->assertSessionHasErrors(['moderator_id' => UpdateGuildRequest::HANDOVER_AWAITS_REVIEW]);
+
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe($guild->description);
+    expect(GuildSubmission::query()->where('user_id', $moderator->id)->where('handle', 'jobs')->exists())->toBeTrue();
+});
