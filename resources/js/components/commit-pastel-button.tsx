@@ -11,7 +11,12 @@ import { refreshSharedState, useSharedState } from '@/hooks/use-shared-state';
 import { commitStateKey } from '@/lib/commit-state';
 import { formatCount, formatExactCount } from '@/lib/numbers';
 import { toastWhenThrottled } from '@/lib/throttle';
-import { cn } from '@/lib/utils';
+import {
+    browserTimeZone,
+    cn,
+    formatZonedTime,
+    timeZoneCity,
+} from '@/lib/utils';
 import type { Commit } from '@/types';
 
 const exhaustedMessage = 'you ran out of pastéis. wait until tomorrow.';
@@ -75,6 +80,11 @@ export function CommitPastelButton({
     const isOwn = commit.author.id === userId;
     const readOnly = commit.status !== 'approved';
     const label = `${formatExactCount(count)} ${count === 1 ? 'pastel' : 'pastéis'}`;
+    // The allowance resets at the next UTC midnight, shown on the reader's own clock.
+    const timeZone = auth.user.timezone ?? browserTimeZone();
+    const resetsAt = new Date(`${day}T00:00:00Z`);
+    resetsAt.setUTCDate(resetsAt.getUTCDate() + 1);
+    const resets = `${formatZonedTime(resetsAt.toISOString(), timeZone)} ${timeZoneCity(timeZone)}`;
 
     const award = async () => {
         if (busy.current || awarding.has(userId)) {
@@ -205,7 +215,7 @@ export function CommitPastelButton({
             label={
                 readOnly
                     ? label
-                    : `Give a pastel · ${remaining} left today · resets at 00:00 UTC`
+                    : `Give a pastel · ${remaining} left today · resets at ${resets}`
             }
         >
             {readOnly ? (
