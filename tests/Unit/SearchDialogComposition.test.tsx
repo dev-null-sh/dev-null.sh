@@ -220,7 +220,9 @@ test('says searches are throttled when only the guild lookup is', async () => {
     const fetch = vi
         .spyOn(globalThis, 'fetch')
         .mockImplementation(async (url) =>
-            String(url).includes('/search/guilds')
+            (url instanceof Request ? url.url : url.toString()).includes(
+                '/search/guilds',
+            )
                 ? new Response('', { status: 429 })
                 : new Response(
                       JSON.stringify({ users: [], organizations: [] }),
@@ -241,9 +243,15 @@ test('says searches are throttled when only the guild lookup is', async () => {
         const statuses = elements(settled)
             .filter((element) => element.props.role === 'status')
             .map((element) =>
-                React.Children.toArray(
-                    element.props.children as ReactNode,
-                ).join(''),
+                React.Children.toArray(element.props.children as ReactNode)
+                    .map((child) => {
+                        assert.ok(
+                            typeof child === 'string' ||
+                                typeof child === 'number',
+                        );
+                        return String(child);
+                    })
+                    .join(''),
             );
         assert.ok(
             statuses.some((text) =>
