@@ -52,7 +52,7 @@ final readonly class UserAchievementsQuery
     }
 
     /**
-     * @param  array{longest: int, current: int}|null  $streaks
+     * @param  array{longest: int, current: int, today: int}|null  $streaks
      * @return UserAchievements
      */
     public function get(User $user, ?User $viewer, ?array $streaks = null): array
