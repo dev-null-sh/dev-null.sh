@@ -121,6 +121,7 @@ it('creates a public guild and gives only its creator moderation controls', func
 
     $this->get(route('guild.show', 'jobs'))->assertOk()->assertInertia(fn ($page) => $page
         ->component('guild/show')->where('canModerate', true)->where('guild.name', 'Jo bs')
+        ->where('moderator.handle', 'admin')
         ->where('guild.icon_url', null)->missing('guild.user_id')->missing('guild.icon_path')->missing('guilds'));
     $this->actingAs(User::factory()->create(['handle' => 'other-admin']))
         ->get(route('guild.show', 'jobs'))->assertOk()->assertInertia(fn ($page) => $page->where('canModerate', false));

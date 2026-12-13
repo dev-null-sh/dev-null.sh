@@ -68,7 +68,20 @@ final readonly class GuildController
             'handle' => $guild->handle,
             'readFrom' => $joinedGuilds->readFrom($guild, $user),
             'guild' => Inertia::live(fn (): array => ['id' => $guild->id, ...GuildResource::make($guilds->get($user, [$guild->handle])->firstOrFail())->resolve($request)], UserUpdate::Guilds->value, new PrivateChannel($user)),
-            'canModerate' => $guild->user_id === $user->id,
+            'canModerate' => Inertia::live(
+                fn (): bool => $guild->user_id === $user->id,
+                on: [UserUpdate::Guilds->value],
+                channel: new PrivateChannel($user),
+            ),
+            'moderator' => Inertia::live(
+                fn (): ?array => ($owner = $guild->owner) === null ? null : [
+                    'handle' => $owner->handle,
+                    'name' => $owner->name,
+                    'avatar_url' => $owner->avatar_url,
+                ],
+                on: [UserUpdate::Guilds->value],
+                channel: new PrivateChannel($user),
+            ),
             'pinnedCommit' => ShownStreams::commit($query->pinned($guild, $user)),
             'commits' => $commits->currentPage() > 1
                 ? Inertia::merge(ShownStreams::commits($commits))->matchOn('id')
