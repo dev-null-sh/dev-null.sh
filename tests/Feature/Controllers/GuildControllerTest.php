@@ -21,6 +21,7 @@ use App\Events\ProfilesUpdated;
 use App\Events\UsersUpdated;
 use App\Exceptions\GuildModeratorRemoved;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Requests\UpdateGuildRequest;
 use App\Models\Commit;
 use App\Models\Guild;
 use App\Models\GuildReport;
@@ -34,6 +35,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 beforeEach(function (): void {
     config(['app.admins' => ['admin', 'other-admin']]);
@@ -1226,4 +1228,210 @@ it('cascades an actual guild deletion without turning board posts into ordinary 
     $this->assertModelMissing($board);
     $this->assertModelMissing($scheduled);
     $this->assertModelExists($regular);
+});
+
+it('lets the moderator hand moderation only to a current member', function (): void {
+    Event::fake([UsersUpdated::class]);
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create(['handle' => 'other-admin']);
+    $outsider = User::factory()->create();
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs']);
+    $guild->members()->attach($moderator, ['joined_at' => now()]);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $guild->muters()->attach($outsider, ['muted_at' => now()]);
+    $payload = ['name' => 'Jobs', 'description' => 'Remote jobs.', 'emoji' => '🌍', 'remove_icon' => false];
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), [...$payload, 'moderator_id' => $outsider->id])->assertSessionHasErrors(['moderator_id' => 'Pick a member of this guild.']);
+    $this->put(route('guild.update', 'jobs'), [...$payload, 'moderator_id' => (string) Str::uuid()])->assertSessionHasErrors(['moderator_id' => 'Pick a member of this guild.']);
+    $this->putJson(route('guild.update', 'jobs'), [...$payload, 'moderator_id' => 'nope'])->assertJsonValidationErrors('moderator_id');
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe($guild->description);
+
+    $this->put(route('guild.update', 'jobs'), [...$payload, 'moderator_id' => $moderator->id])->assertRedirectToRoute('guild.show', 'jobs');
+    expect($guild->fresh()->user_id)->toBe($moderator->id);
+
+    $this->put(route('guild.update', 'jobs'), [...$payload, 'moderator_id' => $member->id])->assertRedirectToRoute('guild.show', 'jobs');
+    expect($guild->fresh())->user_id->toBe($member->id)->description->toBe('Remote jobs.');
+    Event::assertDispatched(UsersUpdated::class, fn (UsersUpdated $event): bool => $event->update === UserUpdate::Relationships && in_array($member->id, $event->userIds, true));
+    $this->get(route('guild.show', 'jobs'))->assertInertia(fn ($page) => $page->where('canModerate', false));
+    $this->put(route('guild.update', 'jobs'), $payload)->assertNotFound();
+
+    $this->actingAs($member)->get(route('guild.show', 'jobs'))->assertInertia(fn ($page) => $page->where('canModerate', true));
+    $this->put(route('guild.update', 'jobs'), [...$payload, 'description' => 'Still hiring.'])->assertRedirectToRoute('guild.show', 'jobs');
+    expect($guild->fresh())->user_id->toBe($member->id)->description->toBe('Still hiring.');
+});
+
+it('refuses a handover to members removed from moderating it or at the guild limit', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create();
+    $removed = User::factory()->create();
+    $busy = User::factory()->create();
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs']);
+    $guild->members()->attach([$member->id => ['joined_at' => now()], $removed->id => ['joined_at' => now()], $busy->id => ['joined_at' => now()]]);
+    DB::table('guild_moderator_removals')->insert(['github_id' => $removed->github_id, 'handle' => 'jobs', 'created_at' => now()]);
+    Guild::factory()->count(Guild::MAX_PER_USER)->create(['user_id' => $busy->id]);
+    $payload = ['name' => 'Jobs', 'description' => 'Remote jobs.', 'emoji' => '🌍', 'remove_icon' => false];
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), [...$payload, 'moderator_id' => $removed->id])->assertSessionHasErrors(['moderator_id' => 'This member was removed as its moderator.']);
+    $this->put(route('guild.update', 'jobs'), [...$payload, 'moderator_id' => $busy->id])->assertSessionHasErrors(['moderator_id' => 'This member already moderates 100 guilds.']);
+    expect($guild->fresh()->user_id)->toBe($moderator->id);
+    $this->put(route('guild.update', 'jobs'), [...$payload, 'moderator_id' => $member->id])->assertRedirectToRoute('guild.show', 'jobs');
+    expect($guild->fresh()->user_id)->toBe($member->id);
+});
+
+it('keeps the moderator when the new one reaches the guild limit after validation', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create(['handle' => 'other-admin']);
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs']);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $this->app->beforeResolving(UpdateGuild::class, function () use ($member): void {
+        Guild::factory()->count(Guild::MAX_PER_USER)->create(['user_id' => $member->id]);
+    });
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), [
+        'name' => 'Jobs', 'description' => 'Remote jobs.', 'emoji' => '🌍', 'remove_icon' => false, 'moderator_id' => $member->id,
+    ])->assertSessionHasErrors(['moderator_id' => 'This member already moderates 100 guilds.']);
+
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe($guild->description);
+});
+
+it('keeps the moderator when the new one leaves after validation', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create(['handle' => 'other-admin']);
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs']);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $this->app->beforeResolving(UpdateGuild::class, function () use ($guild, $member): void {
+        $guild->members()->detach($member);
+    });
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), [
+        'name' => 'Jobs', 'description' => 'Remote jobs.', 'emoji' => '🌍', 'remove_icon' => false, 'moderator_id' => $member->id,
+    ])->assertSessionHasErrors(['moderator_id' => 'Pick a member of this guild.']);
+
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe($guild->description);
+});
+
+it('keeps the moderator when the new one is removed from moderating the guild after validation', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create(['handle' => 'other-admin']);
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs']);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $this->app->beforeResolving(UpdateGuild::class, function () use ($member): void {
+        DB::table('guild_moderator_removals')->insert(['github_id' => $member->github_id, 'handle' => 'jobs', 'created_at' => now()]);
+    });
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), [
+        'name' => 'Jobs', 'description' => 'Remote jobs.', 'emoji' => '🌍', 'remove_icon' => false, 'moderator_id' => $member->id,
+    ])->assertSessionHasErrors(['moderator_id' => 'This member was removed as its moderator.']);
+
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe($guild->description);
+});
+
+it('suggests only other members to the moderator', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $admin = User::factory()->create(['handle' => 'other-admin', 'name' => 'Other Admin']);
+    $ada = User::factory()->create(['handle' => 'ada', 'name' => 'Ada Lovelace']);
+    $grace = User::factory()->create(['handle' => 'grace', 'name' => 'Grace Hopper']);
+    $muter = User::factory()->create(['handle' => 'adam']);
+    $outsider = User::factory()->create(['handle' => 'adaline']);
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs']);
+    $guild->members()->attach([
+        $admin->id => ['joined_at' => now()->subDays(4)],
+        $moderator->id => ['joined_at' => now()->subDays(3)],
+        $ada->id => ['joined_at' => now()->subDays(2)],
+        $grace->id => ['joined_at' => now()->subDay()],
+    ]);
+    $guild->muters()->attach($muter, ['muted_at' => now()]);
+
+    $this->actingAs($moderator)->getJson(route('guild-member-suggestion.index', 'jobs'))->assertOk()
+        ->assertExactJson(['members' => [
+            ['id' => $grace->id, 'handle' => 'grace', 'name' => 'Grace Hopper', 'avatar_url' => $grace->avatar_url],
+            ['id' => $ada->id, 'handle' => 'ada', 'name' => 'Ada Lovelace', 'avatar_url' => $ada->avatar_url],
+            ['id' => $admin->id, 'handle' => 'other-admin', 'name' => 'Other Admin', 'avatar_url' => $admin->avatar_url],
+        ]]);
+    $this->getJson(route('guild-member-suggestion.index', ['guild' => 'jobs', 'q' => '@ADA']))->assertOk()
+        ->assertJsonPath('members.*.handle', ['ada']);
+    $this->getJson(route('guild-member-suggestion.index', ['guild' => 'jobs', 'q' => 'hopper']))->assertOk()
+        ->assertJsonPath('members.*.handle', ['grace']);
+
+    $this->actingAs($ada)->getJson(route('guild-member-suggestion.index', 'jobs'))->assertNotFound();
+    $this->actingAs($outsider)->getJson(route('guild-member-suggestion.index', 'jobs'))->assertNotFound();
+});
+
+it('refuses to create a guild once a handover filled the creator up after validation', function (): void {
+    $creator = User::factory()->create(['handle' => 'admin']);
+    Guild::factory()->count(Guild::MAX_PER_USER - 1)->create(['user_id' => $creator->id]);
+    $this->app->beforeResolving(CreateGuild::class, function () use ($creator): void {
+        Guild::factory()->create(['user_id' => $creator->id]);
+    });
+
+    $this->actingAs($creator)->post(route('guild.store'), ['handle' => 'jobs', 'name' => 'Jobs', 'description' => 'Hiring.', 'emoji' => '💼'])
+        ->assertSessionHasErrors(['handle' => 'You can create up to 100 guilds.']);
+    expect(Guild::query()->where('handle', 'jobs')->exists())->toBeFalse()
+        ->and(Guild::query()->where('user_id', $creator->id)->count())->toBe(Guild::MAX_PER_USER);
+});
+
+it('refuses a handover saved with changes that wait for review, but hands over unchanged flagged text right away', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create();
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs', 'name' => 'Jobs', 'description' => 'Hiring.', 'emoji' => '💻']);
+    $guild->members()->attach($moderator, ['joined_at' => now()]);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $this->mock(ModerationProvider::class)->shouldReceive('moderate')->andReturn(['harassment' => 0.7]);
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Flagged words.', 'emoji' => '💼', 'remove_icon' => false, 'moderator_id' => $member->id])
+        ->assertSessionHasErrors(['moderator_id' => UpdateGuildRequest::HANDOVER_NEEDS_REVIEW]);
+
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe('Hiring.')->emoji->toBe('💻');
+    expect(GuildSubmission::query()->exists())->toBeFalse();
+
+    $this->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Hiring.', 'emoji' => '💻', 'remove_icon' => false, 'moderator_id' => $member->id])
+        ->assertRedirectToRoute('guild.show', 'jobs')
+        ->assertSessionHasNoErrors();
+
+    expect($guild->fresh())->user_id->toBe($member->id)->description->toBe('Hiring.');
+    expect(GuildSubmission::query()->exists())->toBeFalse();
+});
+
+it('refuses a handover while an earlier edit waits for review, and allows it once reviewed', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create();
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs', 'name' => 'Jobs', 'description' => 'Hiring.', 'emoji' => '💻']);
+    $guild->members()->attach($moderator, ['joined_at' => now()]);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $this->mock(ModerationProvider::class)->shouldReceive('moderate')->andReturn(['harassment' => 0.7]);
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Flagged words.', 'emoji' => '💻', 'remove_icon' => false])
+        ->assertRedirectToRoute('guild.show', 'jobs');
+    $submission = GuildSubmission::query()->sole();
+
+    $this->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Hiring.', 'emoji' => '💻', 'remove_icon' => false, 'moderator_id' => $member->id])
+        ->assertSessionHasErrors(['moderator_id' => UpdateGuildRequest::HANDOVER_AWAITS_REVIEW]);
+
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe('Hiring.');
+    $this->assertModelExists($submission);
+
+    resolve(CreateGuildSubmissionApproval::class)->handle($submission);
+    expect($guild->fresh()->description)->toBe('Flagged words.');
+
+    $this->put(route('guild.update', 'jobs'), ['name' => 'Jobs', 'description' => 'Flagged words.', 'emoji' => '💻', 'remove_icon' => false, 'moderator_id' => $member->id])
+        ->assertRedirectToRoute('guild.show', 'jobs')
+        ->assertSessionHasNoErrors();
+    expect($guild->fresh()->user_id)->toBe($member->id);
+});
+
+it('keeps the moderator and the waiting edit when an edit is queued for review after the handover was validated', function (): void {
+    $moderator = User::factory()->create(['handle' => 'admin']);
+    $member = User::factory()->create(['handle' => 'other-admin']);
+    $guild = Guild::factory()->create(['user_id' => $moderator->id, 'handle' => 'jobs']);
+    $guild->members()->attach($member, ['joined_at' => now()]);
+    $this->app->beforeResolving(UpdateGuild::class, function () use ($moderator): void {
+        GuildSubmission::factory()->for($moderator)->create(['handle' => 'jobs']);
+    });
+
+    $this->actingAs($moderator)->put(route('guild.update', 'jobs'), [
+        'name' => 'Jobs', 'description' => 'Remote jobs.', 'emoji' => '🌍', 'remove_icon' => false, 'moderator_id' => $member->id,
+    ])->assertSessionHasErrors(['moderator_id' => UpdateGuildRequest::HANDOVER_AWAITS_REVIEW]);
+
+    expect($guild->fresh())->user_id->toBe($moderator->id)->description->toBe($guild->description);
+    expect(GuildSubmission::query()->where('user_id', $moderator->id)->where('handle', 'jobs')->exists())->toBeTrue();
 });

@@ -26,8 +26,6 @@ final class CreateGuildRequest extends FormRequest
 {
     public const string RECLAIM_REFUSED = 'You cannot reclaim a guild you were removed from.';
 
-    private const int MAX_PER_USER = 100;
-
     private bool $isFlagged = false;
 
     /**
@@ -65,8 +63,8 @@ final class CreateGuildRequest extends FormRequest
         $guilds = Guild::query()->where('user_id', $user->id);
         $submissions = GuildSubmission::query()->where('user_id', $user->id)->where('handle', '!=', $handle)->whereNotIn('handle', (clone $guilds)->select('handle'));
 
-        if ($guilds->count() + $submissions->count() >= self::MAX_PER_USER) {
-            $validator->errors()->add('handle', 'You can create up to '.self::MAX_PER_USER.' guilds.');
+        if ($guilds->count() + $submissions->count() >= Guild::MAX_PER_USER) {
+            $validator->errors()->add('handle', 'You can create up to '.Guild::MAX_PER_USER.' guilds.');
         }
 
         return $validator->errors()->isEmpty() && $flagged->validate($validator, $name."\n\n".$description, $icon);
