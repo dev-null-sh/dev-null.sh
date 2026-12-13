@@ -66,6 +66,7 @@ import type {
     Profile,
     Streaks,
 } from '@/types';
+import type { Guild } from '@/types/guild';
 
 function pluralize(count: number, singular: string, plural: string) {
     return count === 1 ? singular : plural;
@@ -92,7 +93,7 @@ export default function Show({
     readme,
 }: {
     user: Profile;
-    profileGuilds: string[] | null;
+    profileGuilds: Guild[] | null;
     bioProfiles: Record<string, string>;
     pasteisReceived: number | null;
     isFollowing: boolean;
@@ -400,9 +401,9 @@ export default function Show({
 
                 <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
                     {user.company && (
-                        <li className="flex items-center gap-1.5">
-                            <Building2 className="size-4" />
-                            <span>
+                        <li className="flex min-w-0 items-center gap-1.5">
+                            <Building2 className="size-4 shrink-0" />
+                            <span className="min-w-0 wrap-anywhere">
                                 <BioText
                                     bio={user.company}
                                     profiles={bioProfiles}
@@ -411,9 +412,11 @@ export default function Show({
                         </li>
                     )}
                     {user.location && (
-                        <li className="flex items-center gap-1.5">
-                            <MapPin className="size-4" />
-                            {user.location}
+                        <li className="flex min-w-0 items-center gap-1.5">
+                            <MapPin className="size-4 shrink-0" />
+                            <span className="min-w-0 wrap-anywhere">
+                                {user.location}
+                            </span>
                         </li>
                     )}
                     {user.show_local_time && user.timezone && (
@@ -498,7 +501,7 @@ export default function Show({
                         return (
                             <div
                                 key={stat.label}
-                                className="group flex flex-row-reverse gap-1.5"
+                                className="group flex flex-row-reverse"
                             >
                                 <dt className="text-muted-foreground">
                                     <StatLink
@@ -515,6 +518,7 @@ export default function Show({
                                         title={exactCountTitle(stat.count)}
                                     >
                                         {formatCount(stat.count)}
+                                        {'\u00a0'}
                                     </StatLink>
                                 </dd>
                             </div>
@@ -525,7 +529,7 @@ export default function Show({
                             <dt className="sr-only">Guild memberships</dt>
                             <dd>
                                 <ProfileGuilds
-                                    handles={profileGuilds}
+                                    guilds={profileGuilds}
                                     handle={user.handle}
                                 />
                             </dd>

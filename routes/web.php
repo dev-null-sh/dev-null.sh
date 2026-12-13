@@ -71,6 +71,7 @@ use App\Http\Controllers\GuildReportController;
 use App\Http\Controllers\GuildSubmissionApprovalController;
 use App\Http\Controllers\GuildSubmissionController;
 use App\Http\Controllers\GuildSubmissionIconController;
+use App\Http\Controllers\GuildSuggestionController;
 use App\Http\Controllers\HeadlineController;
 use App\Http\Controllers\HumanVerificationController;
 use App\Http\Controllers\InboxController;
@@ -374,18 +375,19 @@ Route::get('search', [SearchController::class, 'index'])
     ->name('search.index');
 
 Route::middleware('auth')->group(function (): void {
+    Route::get('search/guilds', [GuildSuggestionController::class, 'index'])->middleware('throttle:people')->name('guild-suggestions.index');
     Route::get('guilds', [GuildController::class, 'index'])->name('guild.index');
     Route::get('guilds/{guild:handle}', [GuildController::class, 'show'])->name('guild.show');
     Route::get('guilds/{guild:handle}/members', [GuildMembershipController::class, 'index'])->name('guild-membership.index');
     Route::get('guilds/{guild:handle}/icon', [GuildIconController::class, 'show'])->name('guild-icon.show');
-    Route::post('guilds', [GuildController::class, 'store'])->middleware([PreventPostingInTimeout::class, 'throttle:10,1'])->name('guild.store');
-    Route::put('guilds/{guild:handle}', [GuildController::class, 'update'])->middleware([PreventPostingInTimeout::class, 'throttle:10,1'])->name('guild.update');
+    Route::post('guilds', [GuildController::class, 'store'])->middleware([PreventPostingInTimeout::class, 'throttle:10,1,guilds:'])->name('guild.store');
+    Route::put('guilds/{guild:handle}', [GuildController::class, 'update'])->middleware([PreventPostingInTimeout::class, 'throttle:10,1,guild-updates:'])->name('guild.update');
     Route::put('guilds/{guild:handle}/commits/{commit}/pin', [GuildCommitPinController::class, 'update'])
         ->whereUuid('commit')->withTrashed()->middleware('throttle:pins')->name('guild-commit-pin.update');
     Route::put('guild-memberships/{guild}', [GuildMembershipController::class, 'update'])->whereUuid('guild')->middleware('throttle:follows')->name('guild-membership.update');
     Route::put('guild-mutes/{guild}', [GuildMuteController::class, 'update'])->whereUuid('guild')->middleware('throttle:follows')->name('guild-mute.update');
-    Route::put('guild-reads/{guild}', [GuildReadController::class, 'update'])->whereUuid('guild')->middleware('throttle:120,1')->name('guild-read.update');
-    Route::post('guild-reports/{guild}', [GuildReportController::class, 'store'])->whereUuid('guild')->middleware('throttle:10,1')->name('guild-report.store');
+    Route::put('guild-reads/{guild}', [GuildReadController::class, 'update'])->whereUuid('guild')->middleware('throttle:120,1,guild-reads:')->name('guild-read.update');
+    Route::post('guild-reports/{guild}', [GuildReportController::class, 'store'])->whereUuid('guild')->middleware('throttle:10,1,guild-reports:')->name('guild-report.store');
 });
 
 // Profile Search: developers and organizations by name or handle...
@@ -507,6 +509,8 @@ Route::middleware('auth')->group(function (): void {
     Route::post('commits/{commit}/star', [CommitStarController::class, 'store'])
         ->middleware('throttle:stars')
         ->name('commit-star.store');
+    Route::get('commits/{commit}/pasteis', [CommitPastelController::class, 'index'])
+        ->name('commit-pastel.index');
     Route::post('commits/{commit}/pasteis', [CommitPastelController::class, 'store'])
         ->middleware('throttle:60,1,pasteis:')
         ->name('commit-pastel.store');
@@ -693,7 +697,7 @@ Route::middleware('auth')->group(function (): void {
         ->middleware('throttle:profile-syncs')
         ->name('user-profile.update');
     Route::get('settings/export', ExportController::class)
-        ->middleware(['throttle:exports', 'throttle:5,1'])
+        ->middleware(['throttle:exports', 'throttle:5,1,exports:'])
         ->name('export');
 
     // User Lane...

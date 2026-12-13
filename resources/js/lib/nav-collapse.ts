@@ -135,7 +135,7 @@ function inFinalLayout<T>(open: boolean, read: () => T): T {
     layout.dataset.nav = open ? 'expanded' : 'collapsed';
     const result = read();
     layout.dataset.nav = current;
-    void layout.offsetWidth;
+    layout.offsetWidth;
     delete root.dataset.navMeasuring;
 
     return result;

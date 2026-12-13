@@ -373,6 +373,7 @@ test('scheduled dates and both action labels follow viewer preferences without c
                                 body: null,
                                 body_segments: [],
                                 preview_segments: null,
+                                guild_mentions: {},
                                 poll_options: null,
                                 image_count: 0,
                                 scheduled_at: '2026-12-19T00:35:00Z',
