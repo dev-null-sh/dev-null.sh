@@ -9,6 +9,7 @@ use App\Actions\UpdateMessage;
 use App\Http\Requests\CreateOrgMessageRequest;
 use App\Http\Requests\ListOrgMessagesRequest;
 use App\Http\Requests\UpdateOrgMessageRequest;
+use App\Http\Resources\ShownGuildMentions;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
@@ -20,10 +21,10 @@ final readonly class OrgMessageController
 {
     public function index(ListOrgMessagesRequest $request, #[CurrentUser] User $user, Conversation $org, ConversationThreadQuery $threads): JsonResponse
     {
-        return response()->json([
+        return response()->json(ShownGuildMentions::of([
             'org' => ['id' => $org->id, 'name' => $org->name],
             ...$threads->org($user, $org, $request->afterId(), $request->beforeId(), $request->reactionsAfter()),
-        ])->header('Cache-Control', 'private, no-store');
+        ], $user))->header('Cache-Control', 'private, no-store');
     }
 
     public function store(CreateOrgMessageRequest $request, #[CurrentUser] User $user, Conversation $org, CreateMessage $action): JsonResponse
@@ -41,7 +42,7 @@ final readonly class OrgMessageController
             $request->voiceWaveform(),
         );
 
-        return response()->json(['message' => $message], 201);
+        return response()->json(ShownGuildMentions::of(['message' => $message], $user), 201);
     }
 
     public function update(UpdateOrgMessageRequest $request, Conversation $org, Message $message, UpdateMessage $action): JsonResponse
