@@ -68,6 +68,22 @@ it('starts where the member history starts', function (): void {
         ->assertJsonPath('data.role', 'contributor');
 });
 
+it('leaves out what a message replies to when it is from before the member history', function (): void {
+    [$nuno, $taylor] = followersOf($this->user, 2);
+    $org = createOrg($this->user, [$nuno]);
+    $question = pushToOrg($nuno, $org, 'where does the deploy key live?');
+    $this->actingAs($this->user)->postJson(route('org-member.store', $org), ['members' => [$taylor->handle], 'share_history' => false])->assertNoContent();
+    $this->postJson(route('org-message.store', $org), ['body' => 'in the vault', 'client_id' => fake()->uuid(), 'reply_to_id' => $question->id])->assertCreated();
+
+    $thread = signedApiRequest(apiKeyPairFor($taylor), 'GET', route('api-org-message.index', $org))
+        ->assertOk()
+        ->assertJsonPath('data.messages.1.body', 'in the vault')
+        ->assertJsonMissingPath('data.messages.1.reply_to')
+        ->assertJsonMissingPath('data.messages.1.reply_to_id');
+
+    expect($thread->getContent())->not->toContain('where does the deploy key live?');
+});
+
 it('hands over the pinned messages as the thread shows them, until they are unchanged', function (): void {
     [$nuno] = followersOf($this->user, 1);
     $org = createOrg($this->user, [$nuno]);
