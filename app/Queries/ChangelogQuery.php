@@ -69,9 +69,7 @@ final readonly class ChangelogQuery
 
             if (count($days) >= self::Days) {
                 $start = CarbonImmutable::parse($days[self::Days - 1], $timeZone)->startOfDay();
-                $oldestCommit = $commits === [] ? null : CarbonImmutable::parse($commits[count($commits) - 1]['committed_at']);
-
-                if ($isLastPage || $oldestCommit?->lessThan($start)) {
+                if ($isLastPage || CarbonImmutable::parse($commits[count($commits) - 1]['committed_at'])->lessThan($start)) {
                     $hasOlder = ! $isLastPage || count($days) > self::Days;
 
                     return $this->result(
