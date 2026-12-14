@@ -11,8 +11,8 @@ beforeEach(function (): void {
 
 it('gives admins an overview of where the app is failing, what happened, and where it is heading', function (): void {
     $this->travelTo(CarbonImmutable::parse('2026-10-20 12:00:00'));
-    $admin = User::factory()->create(['username' => 'admin', 'created_at' => now()->subWeek()]);
-    User::factory()->create(['username' => 'newcomer', 'created_at' => now()->subHour()]);
+    $admin = User::factory()->create(['handle' => 'admin', 'created_at' => now()->subWeek()]);
+    User::factory()->create(['handle' => 'newcomer', 'created_at' => now()->subHour()]);
     failedJob(failedAt: now()->subDays(2));
 
     $response = $this->actingAs($admin)
@@ -29,12 +29,11 @@ it('gives admins an overview of where the app is failing, what happened, and whe
             ->where('daily.27.signups', 1)
             ->has('forecasts', 4)
             ->has('recentEvents', 1)
-            ->where('recentEvents.0.actor', 'newcomer')
-            ->where('hasTraffic', false));
+            ->where('recentEvents.0.actor', 'newcomer'));
 });
 
 it('shows only the 10 newest events of the last day', function (): void {
-    $admin = User::factory()->create(['username' => 'admin', 'created_at' => now()->subWeek()]);
+    $admin = User::factory()->create(['handle' => 'admin', 'created_at' => now()->subWeek()]);
     User::factory()->count(11)->create(['created_at' => now()->subHour()]);
     User::factory()->create(['created_at' => now()->subDays(2)]);
 
@@ -43,15 +42,6 @@ it('shows only the 10 newest events of the last day', function (): void {
 
     $response->assertOk()
         ->assertInertia(fn ($page) => $page->has('recentEvents', 10));
-});
-
-it('offers the traffic tab when a Fathom token is configured', function (): void {
-    config(['services.fathom.token' => 'token', 'services.fathom.site_id' => 'SITE']);
-
-    $this->actingAs(User::factory()->create(['username' => 'admin']))
-        ->get(route('operations.show'))
-        ->assertOk()
-        ->assertInertia(fn ($page) => $page->where('hasTraffic', true));
 });
 
 it('is a 404 for non admins', function (): void {

@@ -39,6 +39,9 @@ use Illuminate\Support\Facades\Cache;
  *     has_older: bool,
  *     reactions_version: int,
  *     reaction_changes: Collection<int, ReactionChange>,
+ *     pinned: Collection<int, Message>|null,
+ *     mentions: Collection<int, Message>,
+ *     mentions_count: int,
  *     read_through_id: int,
  *     members: Collection<int, array{user: User, role: OrgRole|null, read_through_id: int, suggests_mentions: bool, is_followed: bool}>,
  *     typing: array<int, string>,
@@ -52,6 +55,11 @@ use Illuminate\Support\Facades\Cache;
 final readonly class ConversationThreadQuery
 {
     public const int PAGE = 50;
+
+    public function __construct(private PinnedMessagesQuery $pinnedMessages, private OrgMentionsQuery $orgMentions)
+    {
+        //
+    }
 
     /**
      * A one-to-one conversation. Reads only show as pulled when both people share them, and only once the partner
@@ -90,26 +98,29 @@ final readonly class ConversationThreadQuery
 
     /**
      * An org the user is in, from where their history starts. Each member's reads show only when both share pulls.
+     * The messages the org pinned come whatever history the user was given, and polls get them again only once the
+     * reactions version moved past the one they sent, as pinning and unpinning move it. They are null when unchanged,
+     * and on older pages, where the thread keeps the ones it has.
      *
      * @return OrgThread
      */
     public function org(User $user, Conversation $org, ?int $after = null, ?int $before = null, ?int $reactionsAfter = null): array
     {
-        $participants = $org->participants()->with('user')->withExists([
+        $participants = $org->members()->with('user')->withExists([
             'user as suggests_mentions' => fn (Builder $query): Builder => $query
                 ->whereKeyNot($user->id)
                 ->whereNotIn('id', $user->mutedIds())
                 ->whereNotIn('id', $user->idsAcrossBlocks()),
             'user as is_followed' => fn (Builder $query): Builder => $query
                 ->whereIn('id', $user->following()->select('users.id')),
-        ])->oldest('id')->get();
+        ])->get();
         $mine = $participants->firstOrFail(fn (ConversationParticipant $participant): bool => $participant->user_id === $user->id);
         [$messages, $hasOlder] = $this->page($org, $mine->visible_from_id, $after, $before, withPeople: true);
 
         $typingUsers = $participants
             ->reject(fn (ConversationParticipant $participant): bool => $participant->user_id === $user->id)
             ->mapWithKeys(fn (ConversationParticipant $participant): array => [
-                UpdateConversationTyping::key($participant->user, $org) => $participant->user->username,
+                UpdateConversationTyping::key($participant->user, $org) => $participant->user->handle,
             ]);
         $typingStatuses = Cache::many($typingUsers->keys()->all());
 
@@ -118,6 +129,8 @@ final readonly class ConversationThreadQuery
             'has_older' => $hasOlder,
             'reactions_version' => $org->reactions_version,
             'reaction_changes' => $this->reactionChanges($org, $mine->visible_from_id, $reactionsAfter),
+            'pinned' => $before === null && ($reactionsAfter === null || $org->reactions_version > $reactionsAfter) ? $this->pinnedMessages->get($org) : null,
+            ...$this->orgMentions->get($user, $org),
             'read_through_id' => $mine->read_through_id,
             'members' => $participants->map(fn (ConversationParticipant $participant): array => [
                 'user' => $participant->user,
@@ -127,7 +140,7 @@ final readonly class ConversationThreadQuery
                 'is_followed' => (bool) $participant->getAttribute('is_followed'),
             ])->values()->toBase(),
             'typing' => $typingUsers
-                ->filter(fn (string $username, string $key): bool => (bool) ($typingStatuses[$key] ?? false))
+                ->filter(fn (string $handle, string $key): bool => (bool) ($typingStatuses[$key] ?? false))
                 ->values()
                 ->all(),
             'is_archived' => $mine->archived_at !== null,
@@ -165,6 +178,10 @@ final readonly class ConversationThreadQuery
     /**
      * The latest page, the page before a message for scrolling back, or everything after one for polling.
      *
+     * A message may reply to one from before the member's history, when someone who sees more of it answers an older
+     * message. That one is left out, not even its id, as the pinned messages leave it out, unless the org pinned it
+     * for everyone.
+     *
      * @return array{Collection<int, Message>, bool}
      */
     private function page(Conversation $conversation, int $visibleFrom, ?int $after, ?int $before, bool $withPeople = false): array
@@ -176,6 +193,12 @@ final readonly class ConversationThreadQuery
         $messages = $after === null
             ? $query->where('id', '<', $before ?? PHP_INT_MAX)->orderByDesc('id')->limit(self::PAGE + 1)->get()->reverse()->values()
             : $query->where('id', '>', $after)->orderBy('id')->limit(self::PAGE * 2)->get();
+
+        $messages->each(function (Message $message) use ($visibleFrom): void {
+            if ($message->replyTo instanceof Message && $message->replyTo->id <= $visibleFrom && $message->replyTo->pinned_at === null) {
+                $message->unsetRelation('replyTo')->makeHidden('reply_to_id');
+            }
+        });
 
         $hasOlder = $after === null && $messages->count() > self::PAGE;
 

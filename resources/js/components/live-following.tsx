@@ -1,10 +1,9 @@
 import { usePage } from '@inertiajs/react';
 import { ArrowUpRight } from 'lucide-react';
-import { LiveAvatar } from '@/components/live/live-avatar';
-import { useLiveUntil } from '@/hooks/use-live-until';
-import { useNow } from '@/hooks/use-now';
-import { visibleLive } from '@/lib/orbit-rail';
-import type { LiveFollowingUser } from '@/types';
+import { LiveAvatarMarker } from '@/components/live-stream-card';
+import { UserAvatar } from '@/components/user-avatar';
+import { useListedLiveStreams } from '@/hooks/use-live-stream';
+import { formatClockTime, laneColor } from '@/lib/utils';
 
 /** The side column has room for a handful; the Orbit Rail on the logs shows everyone. */
 const limit = 5;
@@ -14,12 +13,13 @@ const limit = 5;
  * out because the Orbit Rail above the feed already shows the same people.
  */
 export function LiveFollowing() {
-    const { component, props } = usePage();
-    const now = useNow();
-    // A stream that ends drops out with the clock, and the next one moves up into its place.
-    const users = visibleLive(props.liveFollowing ?? [], now).slice(0, limit);
+    const { component, props, url } = usePage();
+    const listed = useListedLiveStreams(props.liveFollowing ?? [], url).slice(
+        0,
+        limit,
+    );
 
-    if (component === 'log/show' || users.length === 0) return null;
+    if (component === 'log/show' || listed.length === 0) return null;
 
     return (
         <section
@@ -34,47 +34,68 @@ export function LiveFollowing() {
                 Live now
             </h2>
             <ul className="space-y-0.5">
-                {users.map((user) => (
-                    <LiveFollowingItem key={user.id} user={user} />
+                {listed.map(({ user, live }) => (
+                    <li key={user.id}>
+                        {live ? (
+                            <a
+                                href={live.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="group -mx-2 flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
+                                aria-label={
+                                    live.ends_at
+                                        ? `Watch ${user.name} live until ${formatClockTime(live.ends_at)}`
+                                        : `Watch ${user.name} live`
+                                }
+                            >
+                                {/* The live ring and its gap hang over the row's spacing, so a live row is as tall as any other. */}
+                                <span className="relative -mx-1 -mt-1 mb-0.5 flex shrink-0 rounded-full p-1">
+                                    <UserAvatar
+                                        user={user}
+                                        className="size-7"
+                                    />
+                                    <LiveAvatarMarker
+                                        laneColor={laneColor(user.lane)}
+                                        className="px-1 text-[8px] leading-3"
+                                    />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-sm font-semibold">
+                                        {user.name}
+                                    </span>
+                                    <span className="block truncate font-mono text-xs text-muted-foreground tabular-nums">
+                                        @{user.handle}
+                                        {live.ends_at &&
+                                            ` · until ${formatClockTime(live.ends_at)}`}
+                                    </span>
+                                </span>
+                                <ArrowUpRight
+                                    aria-hidden
+                                    className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary"
+                                />
+                            </a>
+                        ) : (
+                            // Ended while the page is open: it stays, in place, until the next page.
+                            <div className="-mx-2 flex items-center gap-2.5 px-2 py-2 text-muted-foreground">
+                                <span className="-mx-1 -mt-1 mb-0.5 flex shrink-0 p-1">
+                                    <UserAvatar
+                                        user={user}
+                                        className="size-7"
+                                    />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-sm font-semibold">
+                                        {user.name}
+                                    </span>
+                                    <span className="block truncate font-mono text-xs">
+                                        @{user.handle} · stream ended
+                                    </span>
+                                </span>
+                            </div>
+                        )}
+                    </li>
                 ))}
             </ul>
         </section>
-    );
-}
-
-function LiveFollowingItem({ user }: { user: LiveFollowingUser }) {
-    const live = useLiveUntil(user.live.ends_at);
-
-    return (
-        <li>
-            <a
-                href={user.live.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group -mx-2 flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
-                aria-label={
-                    live
-                        ? `Watch ${user.name} live until ${live.until}`
-                        : `Watch ${user.name} live`
-                }
-            >
-                <span className="mb-1.5 flex shrink-0">
-                    <LiveAvatar user={user} size={28} />
-                </span>
-                <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">
-                        {user.name}
-                    </span>
-                    <span className="block truncate font-mono text-xs text-muted-foreground tabular-nums">
-                        @{user.username}
-                        {live && ` · until ${live.until}`}
-                    </span>
-                </span>
-                <ArrowUpRight
-                    aria-hidden
-                    className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-primary"
-                />
-            </a>
-        </li>
     );
 }

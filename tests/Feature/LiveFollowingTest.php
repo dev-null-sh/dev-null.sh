@@ -6,13 +6,14 @@ use App\Enums\LivePlatform;
 use App\Enums\Log;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\Commit;
+use App\Models\Guild;
+use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 /**
- * The log's poll, reloading only the given props.
+ * A partial reload of the log, as the page does when the user's channel says someone followed went live or stopped.
  */
 function reloadLog(User $viewer, string $props = 'liveFollowing'): TestResponse
 {
@@ -43,20 +44,20 @@ it('lists the people the user follows who are live, soonest ending first', funct
         ->assertJsonPath('props.liveFollowing.*.id', [$later->id]);
 });
 
-it('sends each live person with only what the rail draws, their stream and latest commit', function (): void {
+it('sends each live person as the web shows people, with their dated stream and latest commit', function (): void {
+    $this->freezeSecond();
     $viewer = User::factory()->create();
     $live = User::factory()->live(LivePlatform::Twitch)->create();
-    $commit = Commit::factory()->for($live)->create(['body' => str_repeat('a', 400), 'created_at' => now()->subMinute()]);
+    $commit = Commit::factory()->for($live)->create(['body' => str_repeat('a ', 200), 'created_at' => now()->subMinute()]);
     $viewer->following()->attach($live);
 
     reloadLog($viewer)->assertOk()
-        ->assertJsonPath('props.liveFollowing.0.username', $live->username)
+        ->assertJsonPath('props.liveFollowing.0.handle', $live->handle)
         ->assertJsonPath('props.liveFollowing.0.lane', $live->lane())
         ->assertJsonPath('props.liveFollowing.0.live', [
             'url' => 'https://www.twitch.tv/octocat',
             'thumbnail_url' => 'https://static-cdn.jtvnw.net/previews-ttv/live_user_octocat-640x360.jpg',
             'platform' => 'twitch',
-            'ends_at' => now()->addHours(2)->toIso8601ZuluString(),
             'embed' => [
                 'provider' => 'Twitch',
                 'kind' => 'video',
@@ -65,19 +66,18 @@ it('sends each live person with only what the rail draws, their stream and lates
                 'height' => null,
                 'poster' => null,
             ],
+            'ends_at' => now()->addHours(2)->toJSON(),
         ])
         ->assertJsonPath('props.liveFollowing.0.latest_commit', [
             'id' => $commit->id,
-            'body' => Str::limit($commit->body, Commit::PREVIEW_LENGTH, '…'),
-            'created_at' => now()->subMinute()->startOfSecond()->toJSON(),
+            'body' => mb_rtrim(str_repeat('a ', 140)).'…',
+            'created_at' => now()->subMinute()->toJSON(),
         ])
-        ->assertJsonMissingPath('props.liveFollowing.0.latest_commit_id')
         ->assertJsonMissingPath('props.liveFollowing.0.pivot')
-        ->assertJsonMissingPath('props.liveFollowing.0.live_url')
-        ->assertJsonMissingPath('props.liveFollowing.0.bio');
+        ->assertJsonMissingPath('props.liveFollowing.0.live_url');
 });
 
-it('takes the newest approved top-level commit, skipping replies, pending and deleted commits', function (): void {
+it('takes the newest approved top-level commit from their own profile, skipping replies, pending, deleted, guild board and organization commits', function (): void {
     $viewer = User::factory()->create();
     [$live, $quiet] = User::factory()->live()->count(2)->create()->sortBy('id')->values()->all();
     $viewer->following()->attach([$live->id, $quiet->id]);
@@ -86,6 +86,8 @@ it('takes the newest approved top-level commit, skipping replies, pending and de
     Commit::factory()->for($live)->for(Commit::factory(), 'parent')->create(['created_at' => now()->subMinutes(4)]);
     Commit::factory()->for($live)->pending()->create(['created_at' => now()->subMinutes(3)]);
     Commit::factory()->for($live)->create(['created_at' => now()->subMinutes(2)])->delete();
+    Commit::factory()->for($live)->create(['created_at' => now()->subMinute(), 'author_id' => Organization::factory()->create()->id]);
+    Commit::factory()->for($live)->create(['created_at' => now()->subSeconds(30), 'guild_id' => Guild::factory()->create()->id]);
     Commit::factory()->for($quiet)->for(Commit::factory(), 'parent')->create();
 
     reloadLog($viewer)->assertOk()
@@ -107,7 +109,19 @@ it('leaves out the people the user mutes, blocks, is blocked by or unfollows', f
         ->assertJsonPath('props.liveFollowing.*.id', [$live->id]);
 });
 
-it('shows at most 24 people in two queries however many are live', function (): void {
+it('shares nobody, without reading any commits, when the user follows nobody live', function (): void {
+    $viewer = User::factory()->create();
+    $viewer->following()->attach(User::factory()->has(Commit::factory())->create());
+
+    DB::enableQueryLog();
+
+    reloadLog($viewer)->assertOk()
+        ->assertJsonPath('props.liveFollowing', []);
+
+    expect(collect(DB::getQueryLog())->pluck('query'))->each->not->toContain('from "commits"');
+});
+
+it('shows at most 24 people in the same queries however many are live', function (): void {
     $viewer = User::factory()->create(['log' => Log::Latest, 'last_seen_at' => today()]);
     $queries = function () use ($viewer): int {
         DB::flushQueryLog();
@@ -130,7 +144,7 @@ it('shows at most 24 people in two queries however many are live', function (): 
     reloadLog($viewer)->assertJsonCount(24, 'props.liveFollowing');
 });
 
-it('only looks up live people when the log reloads them', function (): void {
+it('only looks up live people when the page reloads them', function (): void {
     $viewer = User::factory()->create();
     $viewer->following()->attach(User::factory()->live()->create());
 

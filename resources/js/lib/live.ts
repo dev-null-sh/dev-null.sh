@@ -16,38 +16,6 @@ const watchLabels: Record<LivePlatform, string> = {
 };
 
 /**
- * Whether the stream is still on at `now`, which is the moment `ends_at` has not passed yet.
- */
-export function isStreaming(
-    stream: Pick<LiveStream, 'ends_at'>,
-    now: Date,
-): boolean {
-    return new Date(stream.ends_at).getTime() > now.getTime();
-}
-
-// Building a formatter is what costs, about half a millisecond each, so every ring on the rail shares one per timezone.
-const clockFormats = new Map<string | undefined, Intl.DateTimeFormat>();
-
-/**
- * The clock time a stream ends at in a timezone (the browser's own when omitted), like "18:00" or "6:00 PM" in the
- * browser's locale, the same format as `formatZonedTime`.
- */
-export function formatLiveUntil(endsAt: string, timeZone?: string): string {
-    let format = clockFormats.get(timeZone);
-
-    if (format === undefined) {
-        format = new Intl.DateTimeFormat(undefined, {
-            hour: 'numeric',
-            minute: '2-digit',
-            timeZone,
-        });
-        clockFormats.set(timeZone, format);
-    }
-
-    return format.format(new Date(endsAt));
-}
-
-/**
  * How long until the stream ends, in whole minutes rounded up: "2h 10m", "1h 08m", "45m", and "0m" once it is over.
  */
 export function formatEndsIn(endsAt: string, now: Date): string {

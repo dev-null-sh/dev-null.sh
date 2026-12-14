@@ -1,51 +1,59 @@
-import { Link, usePage, usePoll } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { Square } from 'lucide-react';
 import type { KeyboardEvent, PointerEvent } from 'react';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { GoLiveDialog, useEndStream } from '@/components/go-live-dialog';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { endStream, GoLiveDialog } from '@/components/go-live-dialog';
 import { LiveStreamSheet } from '@/components/live-stream-card';
 import { LivePreviewCard } from '@/components/live/live-preview-card';
 import { OrbitRailCard } from '@/components/orbit-rail/orbit-rail-card';
-import type { OrbitRailSlotProps } from '@/components/orbit-rail/orbit-rail-item';
 import { OrbitRailItem } from '@/components/orbit-rail/orbit-rail-item';
 import { OrbitRailYou } from '@/components/orbit-rail/orbit-rail-you';
 import { Button } from '@/components/ui/button';
 import { useHoverIntent } from '@/hooks/use-hover-intent';
+import { useListedLiveStreams, useLiveStream } from '@/hooks/use-live-stream';
 import { useMountAnimations } from '@/hooks/use-mount-animations';
-import { useNow } from '@/hooks/use-now';
-import { backgroundPollOptions } from '@/lib/background-poll';
-import { isStreaming } from '@/lib/live';
 import type { CardPlacement } from '@/lib/orbit-rail';
-import { cardPlacement, nextIndex, visibleLive } from '@/lib/orbit-rail';
+import { cardPlacement, nextIndex } from '@/lib/orbit-rail';
 import { laneColor } from '@/lib/utils';
 import { show } from '@/routes/user';
-import type { LiveFollowingUser, LiveStream, Profile } from '@/types';
+import type { LiveFollowed, LiveStream, Profile } from '@/types';
 
 /** The You slot's id among the people's ids; user ids are UUIDs, so it never collides. */
 const you = 'you';
 
-/** Until the rail is measured, the card sits where the first ring's would. */
-const fallbackPlacement: CardPlacement = {
-    width: 520,
-    alignOffset: 0,
-    originX: 28,
-};
-
 type OpenCard = {
     id: string;
+    /** The slot it hangs from, measured for `placement` and given focus back on Escape. */
+    anchor: HTMLElement;
+    placement: CardPlacement;
     /** Pinned by a click, Enter or play: hovering away no longer closes it. */
     pinned: boolean;
+    /** A stream plays in it, so hovering another ring leaves it be. */
+    playing: boolean;
     /** Bumped by each click or Enter, which moves focus into the card; null when hover opened it. */
     focusRequest: number | null;
-    placement: CardPlacement;
 };
 
-type SlotHandlers = Omit<OrbitRailSlotProps, 'isActive' | 'tabIndex'>;
+/**
+ * Where the card goes under `anchor`, clamped inside the feed column the rail sits in.
+ */
+function place(anchor: HTMLElement): CardPlacement {
+    const column = (
+        anchor.closest('[data-main]') ?? anchor.closest('section')
+    )?.getBoundingClientRect();
+
+    return cardPlacement({
+        slot: anchor.getBoundingClientRect(),
+        column: column ?? { left: 0, width: window.innerWidth },
+    });
+}
 
 /**
- * The live-now rail between the log tabs and the composer: you first, then up to 24 people you follow from the
- * shared `liveFollowing` prop, soonest-ending first, with one floating `LivePreviewCard` for whichever is open.
+ * The live-now rail between the log tabs and the composer: you first, then the people you follow who are live from
+ * the shared `liveFollowing` prop, soonest-ending first, with one floating `LivePreviewCard` for whichever is open.
+ * Like every live list, it keeps who it showed while the page is read: a stream that ends stays in place, still, until
+ * the next page. Someone who goes live meanwhile joins at the end, as `liveFollowing` is read again, so no ring moves.
  * Signed-in only, and a fixed 84px tall so it never shifts the feed.
  */
 export function OrbitRail() {
@@ -66,34 +74,19 @@ function Rail({
     liveFollowing,
 }: {
     me: Profile;
-    liveFollowing: LiveFollowingUser[];
+    liveFollowing: LiveFollowed[];
 }) {
-    // The rail refreshes itself, so ranked logs, whose page poll never starts, still see people go live and stop.
-    usePoll(
-        30_000,
-        backgroundPollOptions({ only: ['liveFollowing'], preserveUrl: true }),
-        { mode: 'rest', background: 'pause' },
-    );
+    const { url } = usePage();
+    const people = useListedLiveStreams(liveFollowing, url, {
+        addsJoining: true,
+    });
+    const myStream = useLiveStream(me);
+    const ids = [you, ...people.map(({ user }) => user.id)];
 
-    const now = useNow();
-    const time = now.getTime();
-    const people = useMemo(
-        () => visibleLive(liveFollowing, new Date(time)),
-        [liveFollowing, time],
-    );
-    const myStream: LiveStream | null =
-        me.live && isStreaming(me.live, now) ? me.live : null;
-    // Keyed by who is on the rail, not by the array, so a poll or a clock tick with the same people keeps the slots'
-    // handlers, and with them the slots, as they are.
-    const peopleKey = people.map((person) => person.id).join(' ');
-    const ids = useMemo(
-        () => [you, ...(peopleKey === '' ? [] : peopleKey.split(' '))],
-        [peopleKey],
-    );
-
-    const section = useRef<HTMLElement>(null);
     const scroller = useRef<HTMLDivElement>(null);
-    const [slots] = useState(() => new Map<string, HTMLButtonElement>());
+    const slots = useRef(new Map<string, HTMLButtonElement>());
+    const hovered = useRef<string | null>(null);
+    const restoreFocus = useRef<HTMLElement | null>(null);
     const [card, setCard] = useState<OpenCard | null>(null);
     const [sheet, setSheet] = useState<{ id: string; open: boolean } | null>(
         null,
@@ -101,215 +94,131 @@ function Rail({
     const [isGoingLive, setIsGoingLive] = useState(false);
     const [focusIndex, setFocusIndex] = useState(0);
     const [edges, setEdges] = useState({ start: true, end: true });
-    const hovered = useRef<string | null>(null);
-    const isPlaying = useRef(false);
-    const restoreFocus = useRef<HTMLElement | null>(null);
 
-    const openPerson = card && people.find((person) => person.id === card.id);
-    const isOpen =
-        card !== null &&
-        (card.id === you ? myStream !== null : openPerson !== undefined);
+    const personOf = (id: string) => people.find(({ user }) => user.id === id);
+    const streamOf = (id: string): LiveStream | null =>
+        id === you ? myStream : (personOf(id)?.live ?? null);
 
-    // Whoever's card was open stopped streaming, or dropped off the rail with the last poll.
-    if (card !== null && !isOpen) {
+    // Whoever's card was open stopped streaming.
+    if (card !== null && streamOf(card.id) === null) {
         setCard(null);
     }
 
+    const cardStream = card && streamOf(card.id);
+    const openPerson = card && personOf(card.id);
     const rovingIndex = Math.min(focusIndex, ids.length - 1);
-    const activeId = isOpen
-        ? card.id
-        : sheet?.open
-          ? sheet.id
-          : isGoingLive
-            ? you
-            : null;
+    const activeId =
+        card?.id ??
+        (sheet?.open ? sheet.id : null) ??
+        (isGoingLive ? you : null);
 
-    const place = useCallback(
-        (id: string): CardPlacement => {
-            const slot = slots.get(id)?.getBoundingClientRect();
-            const column = (
-                section.current?.closest('[data-main]') ?? section.current
-            )?.getBoundingClientRect();
+    const close = () => setCard(null);
 
-            return slot && column
-                ? cardPlacement({ slot, column })
-                : fallbackPlacement;
-        },
-        [slots],
-    );
+    const open = (
+        id: string,
+        options: Pick<OpenCard, 'pinned' | 'playing' | 'focusRequest'>,
+    ) => {
+        const anchor = slots.current.get(id);
 
-    // The handlers below are created once per set of slots, so they read the latest render through this ref instead of
-    // closing over it, and a poll or an opened card re-renders only the slots whose props actually changed.
-    const latest = useRef({ card, people, myStream });
-    useLayoutEffect(() => {
-        latest.current = { card: isOpen ? card : null, people, myStream };
-    });
-
-    const canPreview = useCallback((id: string) => {
-        const { people, myStream } = latest.current;
-
-        return id === you
-            ? myStream !== null
-            : people.some((person) => person.id === id);
-    }, []);
-
-    const close = useCallback(() => {
-        isPlaying.current = false;
-        setCard(null);
-    }, []);
-
-    // Every way a card opens or moves to another ring measures where it goes against that ring.
-    const openCard = useCallback(
-        (id: string, card: Omit<OpenCard, 'id' | 'placement'>) =>
-            setCard({ ...card, id, placement: place(id) }),
-        [place],
-    );
+        if (anchor) {
+            setCard({ id, anchor, placement: place(anchor), ...options });
+        }
+    };
 
     // One hover intent for every slot and the card, so moving between them shares the open delay and the close grace.
-    const onHoverChange = useCallback(
-        (isHovering: boolean) => {
+    const hover = useHoverIntent({
+        onChange: (isHovering) => {
             if (!isHovering) {
-                setCard((current) =>
-                    current === null || current.pinned ? current : null,
-                );
+                setCard((current) => (current?.pinned ? current : null));
 
                 return;
             }
 
             const id = hovered.current;
 
-            if (latest.current.card === null && id && canPreview(id)) {
-                openCard(id, { pinned: false, focusRequest: null });
+            if (card === null && id !== null && streamOf(id) !== null) {
+                open(id, { pinned: false, playing: false, focusRequest: null });
             }
         },
-        [canPreview, openCard],
-    );
-    const hover = useHoverIntent({ onChange: onHoverChange });
-    const hoverRef = useRef(hover);
-    useLayoutEffect(() => {
-        hoverRef.current = hover;
     });
 
-    const handlers = useMemo(
-        () =>
-            new Map(
-                ids.map((id, index): [string, SlotHandlers] => [
-                    id,
-                    {
-                        ref: (element: HTMLButtonElement) => {
-                            slots.set(id, element);
+    const slot = (id: string, index: number) => ({
+        ref: (element: HTMLButtonElement) => {
+            slots.current.set(id, element);
 
-                            return () => {
-                                if (slots.get(id) === element) {
-                                    slots.delete(id);
-                                }
-                            };
-                        },
-                        onPointerEnter: (event: PointerEvent) => {
-                            if (event.pointerType !== 'mouse') {
-                                return;
-                            }
+            return () => {
+                slots.current.delete(id);
+            };
+        },
+        isActive: activeId === id,
+        tabIndex: rovingIndex === index ? (0 as const) : (-1 as const),
+        onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => {
+            if (event.pointerType !== 'mouse') {
+                return;
+            }
 
-                            hovered.current = id;
+            hovered.current = id;
 
-                            if (!canPreview(id)) {
-                                return;
-                            }
+            if (streamOf(id) === null) {
+                return;
+            }
 
-                            // Once a card is open, the next ring takes it over at once, unless a stream is playing in it.
-                            const open = latest.current.card;
-                            if (
-                                open !== null &&
-                                open.id !== id &&
-                                !isPlaying.current
-                            ) {
-                                openCard(id, {
-                                    pinned: open.pinned,
-                                    focusRequest: null,
-                                });
-                            }
+            // Once a card is open, the next ring takes it over at once, unless a stream is playing in it.
+            if (card !== null && card.id !== id && !card.playing) {
+                open(id, {
+                    pinned: card.pinned,
+                    playing: false,
+                    focusRequest: null,
+                });
+            }
 
-                            hoverRef.current.onPointerEnter(event);
-                        },
-                        onPointerLeave: (event: PointerEvent) => {
-                            if (hovered.current === id) {
-                                hovered.current = null;
-                            }
+            hover.onPointerEnter(event);
+        },
+        onPointerLeave: (event: PointerEvent<HTMLButtonElement>) => {
+            if (hovered.current === id) {
+                hovered.current = null;
+            }
 
-                            hoverRef.current.onPointerLeave(event);
-                        },
-                        onClick: () => {
-                            hoverRef.current.cancel();
+            hover.onPointerLeave(event);
+        },
+        onClick: () => {
+            hover.cancel();
 
-                            if (
-                                id === you &&
-                                latest.current.myStream === null
-                            ) {
-                                close();
-                                setIsGoingLive(true);
+            if (id === you && myStream === null) {
+                close();
+                setIsGoingLive(true);
 
-                                return;
-                            }
+                return;
+            }
 
-                            // Touch screens have nothing to hover, so the card opens as a sheet instead.
-                            if (!window.matchMedia('(hover: hover)').matches) {
-                                close();
-                                setSheet({ id, open: true });
+            if (streamOf(id) === null) {
+                return;
+            }
 
-                                return;
-                            }
+            // Touch screens have nothing to hover, so the card opens as a sheet instead.
+            if (!window.matchMedia('(hover: hover)').matches) {
+                close();
+                setSheet({ id, open: true });
 
-                            const open = latest.current.card;
+                return;
+            }
 
-                            if (open?.id === id && open.pinned) {
-                                close();
+            if (card?.id === id && card.pinned) {
+                close();
 
-                                return;
-                            }
+                return;
+            }
 
-                            if (open?.id !== id) {
-                                isPlaying.current = false;
-                            }
+            open(id, {
+                pinned: true,
+                playing: card?.id === id && card.playing,
+                focusRequest: (card?.focusRequest ?? 0) + 1,
+            });
+        },
+        onFocus: () => setFocusIndex(index),
+    });
 
-                            openCard(id, {
-                                pinned: true,
-                                focusRequest: (open?.focusRequest ?? 0) + 1,
-                            });
-                        },
-                        onFocus: () => setFocusIndex(index),
-                    },
-                ]),
-            ),
-        [ids, slots, canPreview, close, openCard],
-    );
-
-    const syncScroll = useCallback(() => {
-        const element = scroller.current;
-
-        if (element) {
-            const start = element.scrollLeft <= 1;
-            const end =
-                element.scrollLeft + element.clientWidth >=
-                element.scrollWidth - 1;
-            setEdges((current) =>
-                current.start === start && current.end === end
-                    ? current
-                    : { start, end },
-            );
-        }
-
-        setCard(
-            (current) =>
-                current && { ...current, placement: place(current.id) },
-        );
-    }, [place]);
-
-    const frame = useRef(0);
-    const onScroll = useCallback(() => {
-        cancelAnimationFrame(frame.current);
-        frame.current = requestAnimationFrame(syncScroll);
-    }, [syncScroll]);
-
+    // Scrolling the rail or resizing the page fades the edges there is more rail behind, and moves the open card along.
     useLayoutEffect(() => {
         const element = scroller.current;
 
@@ -317,22 +226,51 @@ function Rail({
             return;
         }
 
-        const observer = new ResizeObserver(onScroll);
+        let frame = 0;
+        const sync = () => {
+            const start = element.scrollLeft <= 1;
+            const end =
+                element.scrollLeft + element.clientWidth >=
+                element.scrollWidth - 1;
+
+            setEdges((current) =>
+                current.start === start && current.end === end
+                    ? current
+                    : { start, end },
+            );
+            setCard(
+                (current) =>
+                    current && {
+                        ...current,
+                        placement: place(current.anchor),
+                    },
+            );
+        };
+        const schedule = () => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(sync);
+        };
+        const observer = new ResizeObserver(schedule);
+
         observer.observe(element);
         if (element.firstElementChild) {
             observer.observe(element.firstElementChild);
         }
-        window.addEventListener('resize', onScroll);
+        element.addEventListener('scroll', schedule, { passive: true });
+        window.addEventListener('resize', schedule);
 
         return () => {
             observer.disconnect();
-            window.removeEventListener('resize', onScroll);
-            cancelAnimationFrame(frame.current);
+            element.removeEventListener('scroll', schedule);
+            window.removeEventListener('resize', schedule);
+            cancelAnimationFrame(frame);
         };
-    }, [onScroll]);
+    }, []);
 
     const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
-        const current = ids.findIndex((id) => slots.get(id) === event.target);
+        const current = ids.findIndex(
+            (id) => slots.current.get(id) === event.target,
+        );
         const next = nextIndex(
             current === -1 ? rovingIndex : current,
             event.key,
@@ -345,27 +283,55 @@ function Rail({
 
         event.preventDefault();
         setFocusIndex(next);
-        slots.get(ids[next])?.focus();
+        slots.current.get(ids[next])?.focus();
     };
 
-    const sheetPerson =
-        sheet && sheet.id !== you
-            ? people.find((person) => person.id === sheet.id)
-            : undefined;
-    const isMySheet = sheet?.id === you && myStream !== null;
-    const anchor = isOpen ? slots.get(card.id) : undefined;
-    const lane = laneColor(openPerson ? openPerson.lane : me.lane);
+    const sheetPerson = sheet ? personOf(sheet.id) : undefined;
+    const sheetStream = sheet ? streamOf(sheet.id) : null;
+    const closeSheet = () =>
+        setSheet((current) => current && { ...current, open: false });
+    const lane = laneColor(openPerson ? openPerson.user.lane : me.lane);
+
+    const cardFor = (
+        id: string,
+        stream: LiveStream,
+        onNavigate: () => void,
+        onPlayingChange?: (playing: boolean) => void,
+    ) => {
+        const person = personOf(id);
+
+        return person ? (
+            <LivePreviewCard
+                user={person.user}
+                stream={stream}
+                latestCommit={person.user.latest_commit}
+                onPlayingChange={onPlayingChange}
+                actions={
+                    <Button variant="outline" asChild>
+                        <Link
+                            href={show(person.user)}
+                            prefetch
+                            onClick={onNavigate}
+                            data-test="orbit-rail-profile"
+                        >
+                            View profile
+                        </Link>
+                    </Button>
+                }
+            />
+        ) : (
+            <MyCard me={me} stream={stream} onPlayingChange={onPlayingChange} />
+        );
+    };
 
     return (
         <section
-            ref={section}
             aria-label="Live now from people you follow"
             className="border-b"
             data-test="orbit-rail"
         >
             <div
                 ref={scroller}
-                onScroll={onScroll}
                 className="h-21 snap-x snap-mandatory scroll-px-4 scrollbar-none overflow-x-auto overflow-y-hidden"
                 // The edges fade only on a side there is more rail to scroll to, so a row that fits has no fade at all.
                 style={
@@ -391,18 +357,16 @@ function Rail({
                         className="flex h-21 w-max gap-1 px-4 pt-2.5"
                     >
                         <OrbitRailYou
-                            user={{ ...me, live: myStream }}
-                            isActive={activeId === you}
-                            tabIndex={rovingIndex === 0 ? 0 : -1}
-                            {...handlers.get(you)!}
+                            user={me}
+                            stream={myStream}
+                            {...slot(you, 0)}
                         />
-                        {people.map((person, index) => (
+                        {people.map(({ user, live }, index) => (
                             <OrbitRailItem
-                                key={person.id}
-                                user={person}
-                                isActive={activeId === person.id}
-                                tabIndex={rovingIndex === index + 1 ? 0 : -1}
-                                {...handlers.get(person.id)!}
+                                key={user.id}
+                                user={user}
+                                stream={live}
+                                {...slot(user.id, index + 1)}
                             />
                         ))}
                     </ul>
@@ -410,11 +374,13 @@ function Rail({
             </div>
 
             <PopoverPrimitive.Root
-                open={isOpen}
-                onOpenChange={(open) => !open && close()}
+                open={cardStream !== null}
+                onOpenChange={(isOpen) => !isOpen && close()}
             >
-                {anchor && (
-                    <PopoverPrimitive.Anchor virtualRef={{ current: anchor }} />
+                {card && cardStream && (
+                    <PopoverPrimitive.Anchor
+                        virtualRef={{ current: card.anchor }}
+                    />
                 )}
                 <PopoverPrimitive.Portal>
                     <PopoverPrimitive.Content
@@ -426,7 +392,7 @@ function Rail({
                         avoidCollisions={false}
                         aria-label={
                             openPerson
-                                ? `${openPerson.name} is live`
+                                ? `${openPerson.user.name} is live`
                                 : 'Your stream'
                         }
                         onOpenAutoFocus={(event) => event.preventDefault()}
@@ -436,14 +402,13 @@ function Rail({
                             restoreFocus.current = null;
                         }}
                         onEscapeKeyDown={() => {
-                            restoreFocus.current =
-                                (card && slots.get(card.id)) ?? null;
+                            restoreFocus.current = card?.anchor ?? null;
                         }}
                         onInteractOutside={(event) => {
                             // A ring takes the card over on its own click, so pressing one must not close it first.
                             if (
                                 event.target instanceof Node &&
-                                section.current?.contains(event.target)
+                                scroller.current?.contains(event.target)
                             ) {
                                 event.preventDefault();
                             }
@@ -454,34 +419,28 @@ function Rail({
                         style={{ width: card?.placement.width }}
                         data-test="orbit-rail-card"
                     >
-                        {isOpen && (
+                        {card && cardStream && (
                             <OrbitRailCard
                                 key={card.id}
                                 lane={lane}
                                 originX={card.placement.originX}
                                 focusRequest={card.focusRequest}
                             >
-                                {openPerson ? (
-                                    <PersonCard
-                                        person={openPerson}
-                                        onNavigate={close}
-                                        onPlayingChange={(playing) => {
-                                            isPlaying.current = playing;
-                                            if (playing) {
-                                                setCard(
-                                                    (current) =>
-                                                        current && {
-                                                            ...current,
-                                                            pinned: true,
-                                                        },
-                                                );
-                                            }
-                                        }}
-                                    />
-                                ) : (
-                                    myStream && (
-                                        <MyCard me={me} stream={myStream} />
-                                    )
+                                {cardFor(
+                                    card.id,
+                                    cardStream,
+                                    close,
+                                    (playing) =>
+                                        setCard(
+                                            (current) =>
+                                                current && {
+                                                    ...current,
+                                                    playing,
+                                                    pinned:
+                                                        current.pinned ||
+                                                        playing,
+                                                },
+                                        ),
                                 )}
                             </OrbitRailCard>
                         )}
@@ -491,29 +450,20 @@ function Rail({
 
             <LiveStreamSheet
                 title={
-                    sheetPerson ? `${sheetPerson.name} is live` : 'Your stream'
+                    sheetPerson
+                        ? `${sheetPerson.user.name} is live`
+                        : 'Your stream'
                 }
-                open={
-                    (sheet?.open ?? false) &&
-                    (sheetPerson !== undefined || isMySheet)
-                }
-                onOpenChange={(open: boolean) =>
-                    setSheet((current) => current && { ...current, open })
+                open={(sheet?.open ?? false) && sheetStream !== null}
+                onOpenChange={(isOpen) =>
+                    setSheet(
+                        (current) => current && { ...current, open: isOpen },
+                    )
                 }
             >
-                {sheetPerson ? (
-                    <PersonCard
-                        person={sheetPerson}
-                        onNavigate={() =>
-                            setSheet(
-                                (current) =>
-                                    current && { ...current, open: false },
-                            )
-                        }
-                    />
-                ) : (
-                    isMySheet && <MyCard me={me} stream={myStream} />
-                )}
+                {sheet &&
+                    sheetStream &&
+                    cardFor(sheet.id, sheetStream, closeSheet)}
             </LiveStreamSheet>
 
             <GoLiveDialog open={isGoingLive} onOpenChange={setIsGoingLive} />
@@ -555,48 +505,32 @@ function LaneLine({ color }: { color: string }) {
     );
 }
 
-function PersonCard({
-    person,
-    onNavigate,
+function MyCard({
+    me,
+    stream,
     onPlayingChange,
 }: {
-    person: LiveFollowingUser;
-    onNavigate: () => void;
-    onPlayingChange?: (isPlaying: boolean) => void;
+    me: Profile;
+    stream: LiveStream;
+    onPlayingChange?: (playing: boolean) => void;
 }) {
-    return (
-        <LivePreviewCard
-            user={person}
-            stream={person.live}
-            latestCommit={person.latest_commit}
-            onPlayingChange={onPlayingChange}
-            actions={
-                <Button variant="outline" asChild>
-                    <Link
-                        href={show(person)}
-                        onClick={onNavigate}
-                        data-test="orbit-rail-profile"
-                    >
-                        View profile
-                    </Link>
-                </Button>
-            }
-        />
-    );
-}
-
-function MyCard({ me, stream }: { me: Profile; stream: LiveStream }) {
-    const { endStream, isEnding } = useEndStream();
+    const [isEnding, setIsEnding] = useState(false);
 
     return (
         <LivePreviewCard
             user={me}
             stream={stream}
+            onPlayingChange={onPlayingChange}
             actions={
                 <Button
                     variant="outline"
                     disabled={isEnding}
-                    onClick={endStream}
+                    onClick={() =>
+                        endStream({
+                            onStart: () => setIsEnding(true),
+                            onFinish: () => setIsEnding(false),
+                        })
+                    }
                     data-test="orbit-rail-end-stream"
                 >
                     <Square />

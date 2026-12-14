@@ -1,5 +1,6 @@
 import type { User } from '@/types/auth';
 import type { BodySegment, LinkPreview } from '@/types/commit';
+import type { GuildMentions } from '@/types/guild';
 
 /**
  * The message a reply answers, as much as its ghost shows.
@@ -52,6 +53,7 @@ export type Message = {
     reply_to_id?: number | null;
     reply_to?: MessageReply | null;
     mentions?: Record<string, string> | null;
+    guild_mentions?: GuildMentions;
     link_preview?: LinkPreview | null;
     images?: MessageImage[];
     voice?: MessageVoice | null;
@@ -60,6 +62,7 @@ export type Message = {
     subject_id?: string | null;
     user?: User;
     subject?: User | null;
+    pinned_at?: string | null;
     created_at: string;
 };
 
@@ -68,7 +71,7 @@ export type ConversationKind = 'direct' | 'org';
 export type OrgRole = 'maintainer' | 'contributor';
 
 /**
- * What happened in an org, logged between its messages.
+ * What happened in a remote, logged between its messages: an org's membership changes, and pings.
  */
 export type OrgEvent =
     | 'created'
@@ -78,7 +81,14 @@ export type OrgEvent =
     | 'renamed'
     | 'promoted'
     | 'demoted'
-    | 'inherited';
+    | 'inherited'
+    | 'ping'
+    | 'call_started'
+    | 'call_answered'
+    | 'call_cancelled'
+    | 'call_declined'
+    | 'call_missed'
+    | 'call_failed';
 
 export type OrgRef = { id: string; name: string | null };
 
@@ -136,6 +146,17 @@ export type OrgThread = {
     muted_until_at: string | null;
     role: OrgRole | null;
     access: PushAccess;
+    /**
+     * The org's pinned messages, latest pinned first, unlike pinned_at, which is when the user pinned the org in their
+     * inbox. Null when they haven't changed since the reactions version the poll asked after, so the ones already shown
+     * stay.
+     */
+    pinned: Message[] | null;
+    /**
+     * The messages that mentioned the user, latest first, until they open or clear them, and how many there are.
+     */
+    mentions: Message[];
+    mentions_count: number;
 };
 
 /**

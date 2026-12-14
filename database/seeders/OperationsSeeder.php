@@ -24,6 +24,7 @@ use Carbon\CarbonImmutable;
 use Faker\Provider\Biased;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -103,8 +104,8 @@ final class OperationsSeeder extends Seeder
             $seenDaysAgo = (int) min($user['created_at']->diffInDays($this->now->startOfDay()), fake()->biasedNumberBetween(0, 30, Biased::class.'::linearLow'));
 
             return [
-                ...User::factory()->raw(['onboarded_at' => $user['created_at'], 'commit_rules_accepted_at' => $user['created_at']]),
-                'id' => $user['id'],
+                // Making the row makes the user's profile already, which the row itself doesn't hold...
+                ...Arr::except(User::factory()->raw(['id' => $user['id'], 'onboarded_at' => $user['created_at'], 'commit_rules_accepted_at' => $user['created_at']]), 'profile'),
                 'created_at' => $user['created_at'],
                 'updated_at' => $user['created_at'],
                 'last_seen_at' => $this->now->subDays($seenDaysAgo)->toDateString(),
@@ -193,6 +194,7 @@ final class OperationsSeeder extends Seeder
         return [
             'id' => $id,
             'user_id' => $userId,
+            'author_id' => $userId,
             'parent_id' => $parentId,
             'root_id' => $parentId,
             'body' => fake()->sentence(fake()->numberBetween(4, 18)),

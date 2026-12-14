@@ -1,30 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-    cardPlacement,
-    nextIndex,
-    visibleLive,
-} from '../../resources/js/lib/orbit-rail.ts';
-
-const now = new Date('2026-10-24T16:00:00Z');
-
-function live(id: string, endsAt: string) {
-    return { id, live: { ends_at: endsAt } };
-}
-
-void test('drops people whose stream has ended and keeps the soonest-ending order', () => {
-    const users = [
-        live('ended', '2026-10-24T15:59:00Z'),
-        live('ending-now', '2026-10-24T16:00:00Z'),
-        live('soon', '2026-10-24T16:00:01Z'),
-        live('later', '2026-10-24T18:00:00Z'),
-    ];
-
-    assert.deepEqual(
-        visibleLive(users, now).map((user) => user.id),
-        ['soon', 'later'],
-    );
-});
+import { cardPlacement, nextIndex } from '../../resources/js/lib/orbit-rail.ts';
 
 void test('moves through the rail with the arrow keys, wrapping at both ends', () => {
     assert.equal(nextIndex(0, 'ArrowRight', 3), 1);

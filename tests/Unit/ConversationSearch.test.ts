@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { conversationsMatching } from '../../resources/js/lib/conversation-search.ts';
 import type { ConversationSummary, User } from '../../resources/js/types';
 
-const person = (username: string, name: string) => ({ id: username, username, name }) as User;
+const person = (handle: string, name: string) => ({ id: handle, handle, name }) as User;
 const ana = person('ana', 'Ana Lovelace');
 const ben = person('benji', 'Ben Hopper');
 
@@ -38,4 +38,15 @@ test('keeps every conversation the server found for the term, ahead of stale cop
     const found = [org('core', 'Review Renamed Team', [ben]), direct(ana)];
 
     assert.deepEqual(conversationsMatching('review', [org('core', 'Core', [ben])], found), [...found]);
+});
+
+test('deduplicates many matching server and local copies without changing their first match', () => {
+    const first = direct(ana, { ahead: 4 });
+    const duplicates = Array.from({ length: 100 }, () => direct(ana));
+    const last = org('team', 'Ana team', [ben]);
+
+    assert.deepEqual(
+        conversationsMatching('ana', [...duplicates, last], [first, first]),
+        [first, last],
+    );
 });

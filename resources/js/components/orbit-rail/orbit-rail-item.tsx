@@ -1,9 +1,9 @@
 import type { PointerEvent, ReactNode, Ref } from 'react';
-import { LiveAvatar } from '@/components/live/live-avatar';
-import { useLiveUntil } from '@/hooks/use-live-until';
+import { LiveAvatarMarker } from '@/components/live-stream-card';
+import { UserAvatar } from '@/components/user-avatar';
 import { platformName } from '@/lib/live';
-import { cn } from '@/lib/utils';
-import type { LiveFollowingUser } from '@/types';
+import { cn, formatClockTime, laneColor } from '@/lib/utils';
+import type { LiveStream, User } from '@/types';
 
 /**
  * What every slot on the rail takes from `OrbitRail`, which owns the open card, the hover intent and the roving
@@ -13,37 +13,63 @@ export type OrbitRailSlotProps = {
     ref?: Ref<HTMLButtonElement>;
     isActive: boolean;
     tabIndex: 0 | -1;
-    onPointerEnter: (event: PointerEvent) => void;
-    onPointerLeave: (event: PointerEvent) => void;
+    onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => void;
+    onPointerLeave: (event: PointerEvent<HTMLButtonElement>) => void;
     onClick: () => void;
     onFocus: () => void;
 };
 
 /**
- * One person on the rail: a button with their `LiveAvatar` and @handle, labelled "{name} is live on {Platform}
- * until 18:00", with `aria-expanded` and `aria-haspopup="dialog"` for the card it opens.
+ * "{who} live on YouTube until 18:00", on the reader's clock.
+ */
+export function liveLabel(who: string, stream: LiveStream): string {
+    const on = `${who} live on ${platformName(stream.platform)}`;
+
+    return stream.ends_at
+        ? `${on} until ${formatClockTime(stream.ends_at)}`
+        : on;
+}
+
+/**
+ * One person on the rail: their avatar in the live ring with their @handle, opening their stream's card. Someone whose
+ * stream ended while the page is open keeps their place, still and muted, until the next page.
  */
 export function OrbitRailItem({
     user,
+    stream,
     ...slot
-}: OrbitRailSlotProps & { user: LiveFollowingUser }) {
-    const time = useLiveUntil(user.live.ends_at);
-    const platform = platformName(user.live.platform);
-
+}: OrbitRailSlotProps & {
+    user: Pick<User, 'name' | 'handle' | 'avatar_url' | 'lane'>;
+    stream: LiveStream | null;
+}) {
     return (
         <OrbitRailSlot
             {...slot}
             label={
-                time === null
-                    ? `${user.name} is live on ${platform}`
-                    : `${user.name} is live on ${platform} until ${time.until}`
+                stream
+                    ? liveLabel(`${user.name} is`, stream)
+                    : `${user.name}'s stream ended`
             }
-            handle={user.username}
-            // Someone who goes live between polls joins the rail instead of appearing in it.
-            className="motion-safe:animate-in motion-safe:duration-600 motion-safe:ease-[cubic-bezier(0.2,0.9,0.2,1)] motion-safe:zoom-in-90 motion-safe:fade-in"
+            hasPopup={stream !== null}
+            handle={user.handle}
             data-test="orbit-rail-item"
         >
-            <LiveAvatar user={user} size={36} active={slot.isActive} />
+            {stream ? (
+                <>
+                    <UserAvatar user={user} pixels={72} className="size-9" />
+                    <LiveAvatarMarker
+                        laneColor={laneColor(user.lane)}
+                        glow={slot.isActive}
+                        className="px-1 text-[8px] leading-3"
+                    />
+                </>
+            ) : (
+                <UserAvatar
+                    user={user}
+                    pixels={72}
+                    className="size-9 opacity-50 grayscale"
+                />
+            )}
         </OrbitRailSlot>
     );
 }
@@ -61,38 +87,41 @@ export function OrbitRailSlot({
     onClick,
     onFocus,
     label,
+    hasPopup = true,
     handle,
-    className,
     'data-test': dataTest,
     children,
 }: OrbitRailSlotProps & {
     label: string;
+    hasPopup?: boolean;
     handle: string;
-    className?: string;
     'data-test'?: string;
     children: ReactNode;
 }) {
     return (
-        <li className={cn('flex snap-start', className)}>
+        <li className="flex snap-start">
             <button
                 ref={ref}
                 type="button"
                 tabIndex={tabIndex}
                 aria-label={label}
-                aria-haspopup="dialog"
-                aria-expanded={isActive}
+                aria-haspopup={hasPopup ? 'dialog' : undefined}
+                aria-expanded={hasPopup ? isActive : undefined}
+                aria-disabled={hasPopup ? undefined : true}
                 title={label}
                 onPointerEnter={onPointerEnter}
                 onPointerLeave={onPointerLeave}
                 onClick={onClick}
                 onFocus={onFocus}
-                className="group relative flex w-14 shrink-0 cursor-pointer flex-col items-center rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="group relative flex w-14 shrink-0 cursor-pointer flex-col items-center rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:cursor-default"
                 data-test={dataTest}
             >
                 <span
                     className={cn(
-                        'relative grid size-11 place-items-center motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.2,0.9,0.2,1)]',
-                        isActive ? 'scale-108' : 'group-hover:scale-108',
+                        'relative flex size-11 items-center justify-center rounded-full p-1 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.2,0.9,0.2,1)]',
+                        isActive
+                            ? 'scale-108'
+                            : hasPopup && 'group-hover:scale-108',
                     )}
                 >
                     {children}

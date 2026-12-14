@@ -1,5 +1,5 @@
 import { ArrowUpRight, ImageOff, Play } from 'lucide-react';
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { EmbedFrame } from '@/components/link-embed';
 import { LiveBadge } from '@/components/live-badge';
 import { Button } from '@/components/ui/button';
@@ -7,8 +7,6 @@ import { useNow } from '@/hooks/use-now';
 import { platformName, thumbnailUrl, watchLabel } from '@/lib/live';
 import { cn } from '@/lib/utils';
 import type { LiveStream, User } from '@/types';
-
-const subscribe = () => () => {};
 
 /**
  * One attempt at one URL: a new cache-bust bucket remounts it, so a frame that failed gets another try.
@@ -43,8 +41,7 @@ function ThumbnailImage({ src }: { src: string }) {
 }
 
 /**
- * The stream's 16:9 thumbnail with the 5-minute cache-bust from `thumbnailUrl`, so it never shifts layout. The
- * bucket depends on the reader's clock, so the image only loads in the browser, never from the server's markup.
+ * The stream's 16:9 thumbnail with the 5-minute cache-bust from `thumbnailUrl`, so it never shifts layout.
  */
 function StreamThumbnail({
     stream,
@@ -53,13 +50,7 @@ function StreamThumbnail({
     stream: Pick<LiveStream, 'thumbnail_url'>;
     className?: string;
 }) {
-    const isClient = useSyncExternalStore(
-        subscribe,
-        () => true,
-        () => false,
-    );
-    const now = useNow();
-    const src = thumbnailUrl(stream, now);
+    const src = thumbnailUrl(stream, useNow());
 
     return (
         <span
@@ -69,7 +60,7 @@ function StreamThumbnail({
             )}
             data-test="stream-thumbnail"
         >
-            {isClient && <ThumbnailImage key={src} src={src} />}
+            <ThumbnailImage key={src} src={src} />
         </span>
     );
 }

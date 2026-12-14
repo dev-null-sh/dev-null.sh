@@ -2,28 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
     formatEndsIn,
-    formatLiveUntil,
-    isStreaming,
+    platformName,
     thumbnailUrl,
+    watchLabel,
 } from '../../resources/js/lib/live.ts';
 
 const now = new Date('2026-10-24T16:00:00Z');
 
-void test('a stream is on until the moment it ends', () => {
-    assert.equal(isStreaming({ ends_at: '2026-10-24T16:00:01Z' }, now), true);
-    assert.equal(isStreaming({ ends_at: '2026-10-24T16:00:00Z' }, now), false);
-    assert.equal(isStreaming({ ends_at: '2026-10-24T15:00:00Z' }, now), false);
-});
-
-void test('the end time is the clock time in the viewer timezone', () => {
-    assert.match(
-        formatLiveUntil('2026-10-24T16:00:00Z', 'Europe/Berlin'),
-        /^(18:00|6:00\sPM)$/,
-    );
-    assert.match(
-        formatLiveUntil('2026-10-24T16:05:00Z', 'America/New_York'),
-        /^(12:05|12:05\sPM)$/,
-    );
+void test('each platform is named in its own words', () => {
+    assert.equal(platformName('youtube'), 'YouTube');
+    assert.equal(platformName('twitch'), 'Twitch');
+    assert.equal(watchLabel('youtube'), 'Watch on YouTube');
+    assert.equal(watchLabel('twitch'), 'Join on Twitch');
 });
 
 void test('the time left rounds up to whole minutes with padded minutes after hours', () => {

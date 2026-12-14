@@ -1,16 +1,20 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
+    AppWindow,
     BookOpen,
     Star,
     FileText,
+    HeartHandshake,
     LogOut,
     Settings,
     Shield,
     UserRound,
 } from 'lucide-react';
 import AboutController from '@/actions/App/Http/Controllers/AboutController';
+import AppController from '@/actions/App/Http/Controllers/AppController';
 import OperationsController from '@/actions/App/Http/Controllers/OperationsController';
+import PartnerController from '@/actions/App/Http/Controllers/PartnerController';
 import PrivacyController from '@/actions/App/Http/Controllers/PrivacyController';
 import StarredCommitController from '@/actions/App/Http/Controllers/StarredCommitController';
 import TermsController from '@/actions/App/Http/Controllers/TermsController';
@@ -18,7 +22,6 @@ import { GitHubIcon } from '@/components/github-icon';
 import {
     DropdownMenuGroup,
     DropdownMenuItem,
-    DropdownMenuLabel,
     DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
 import { UserInfo } from '@/components/user-info';
@@ -47,11 +50,17 @@ export function UserMenuContent({ user }: Props) {
 
     return (
         <>
-            <DropdownMenuLabel className="p-0 font-normal">
-                <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                    <UserInfo user={user} showUsername={true} />
-                </div>
-            </DropdownMenuLabel>
+            <DropdownMenuItem asChild>
+                <Link
+                    className="w-full cursor-pointer text-left"
+                    href={show(user)}
+                    prefetch
+                    onClick={cleanup}
+                    data-test="user-menu-profile-header"
+                >
+                    <UserInfo user={user} showHandle={true} />
+                </Link>
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
                 <DropdownMenuItem asChild>
@@ -91,6 +100,7 @@ export function UserMenuContent({ user }: Props) {
                         <Link
                             className="block w-full cursor-pointer"
                             href={OperationsController.show()}
+                            prefetch
                             onClick={cleanup}
                         >
                             <Activity className="mr-2" />
@@ -105,6 +115,7 @@ export function UserMenuContent({ user }: Props) {
                     <Link
                         className="block w-full cursor-pointer"
                         href={AboutController.show()}
+                        prefetch
                         onClick={cleanup}
                     >
                         <BookOpen className="mr-2" />
@@ -114,7 +125,30 @@ export function UserMenuContent({ user }: Props) {
                 <DropdownMenuItem asChild>
                     <Link
                         className="block w-full cursor-pointer"
+                        href={PartnerController.index()}
+                        prefetch
+                        onClick={cleanup}
+                    >
+                        <HeartHandshake className="mr-2" />
+                        Partners
+                    </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                    <Link
+                        className="block w-full cursor-pointer"
+                        href={AppController.index()}
+                        prefetch
+                        onClick={cleanup}
+                    >
+                        <AppWindow className="mr-2" />
+                        Apps
+                    </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                    <Link
+                        className="block w-full cursor-pointer"
                         href={TermsController.show()}
+                        prefetch
                         onClick={cleanup}
                     >
                         <FileText className="mr-2" />
@@ -125,6 +159,7 @@ export function UserMenuContent({ user }: Props) {
                     <Link
                         className="block w-full cursor-pointer"
                         href={PrivacyController.show()}
+                        prefetch
                         onClick={cleanup}
                     >
                         <Shield className="mr-2" />

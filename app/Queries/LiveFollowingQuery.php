@@ -5,33 +5,22 @@ declare(strict_types=1);
 namespace App\Queries;
 
 use App\Models\Commit;
+use App\Models\Profile;
 use App\Models\User;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 
 final readonly class LiveFollowingQuery
 {
     /**
-     * The people the user follows who are live, soonest ending first, each with their latest commit to say what they
-     * are up to. Two queries however many are live: the people with the id of their latest commit, then those commits.
-     * Each person carries only what the rail and the aside draw, as both reload it every 30 seconds.
+     * The people the user follows who are live, soonest ending first, so the same people keep their places from one
+     * read to the next. Followed ids rather than the following relation, which would send the follow along as each
+     * person's pivot.
      *
-     * @return Collection<int, array<mixed>>
+     * @return Collection<int, User>
      */
-    public function get(User $user, int $limit = 24): Collection
+    public function get(User $user, int $limit): Collection
     {
-        $latestCommit = Commit::query()
-            ->select('commits.id')
-            ->whereColumn('commits.user_id', 'users.id')
-            ->topLevel()
-            ->approved()
-            ->newestFirst()
-            ->limit(1);
-
-        // Followed ids rather than the following relation, which would send the follow along as each person's pivot.
-        $people = User::query()
-            ->select('users.*')
-            ->addSelect(['latest_commit_id' => $latestCommit])
+        return User::query()
             ->whereIn('users.id', $user->following()->newPivotQuery()->select('followed_id'))
             ->where('users.live_ends_at', '>', now())
             ->whereNotNull('users.live_platform')
@@ -39,35 +28,36 @@ final readonly class LiveFollowingQuery
             ->whereNotIn('users.id', $user->mutedIds())
             ->whereNotIn('users.id', $user->idsAcrossBlocks())
             ->oldest('users.live_ends_at')
-            ->orderBy('users.id')
+            ->oldest('users.id')
             ->limit($limit)
-            ->get();
-
-        $ids = $people->pluck('latest_commit_id')->filter()->values()->all();
-
-        $commits = $ids === [] ? new Collection() : Commit::query()
-            ->select(['id', 'body', 'created_at'])
-            ->whereKey($ids)
             ->get()
-            ->keyBy('id');
+            ->toBase();
+    }
 
-        return $people->toBase()->map(function (User $person) use ($commits): array {
-            $id = $person->getAttribute('latest_commit_id');
-            $commit = is_string($id) ? $commits->get($id) : null;
+    /**
+     * The newest commit each of the people posted on their own profile, as a log shows it, never on a guild's board,
+     * by their id: one query however many there are, and none for nobody, each read from the top of its author's
+     * timeline index.
+     *
+     * @param  Collection<int, User>  $people
+     * @return Collection<string, Commit>
+     */
+    public function latestCommits(Collection $people): Collection
+    {
+        $latest = Commit::query()
+            ->select('commits.id')
+            ->whereColumn('commits.author_id', 'profiles.id')
+            ->whereNull('commits.guild_id')
+            ->topLevel()
+            ->approved()
+            ->newestFirst()
+            ->limit(1);
 
-            return [
-                'id' => $person->id,
-                'username' => $person->username,
-                'name' => $person->name,
-                'avatar_url' => $person->avatar_url,
-                'lane' => $person->lane(),
-                'live' => $person->liveStream()?->toArray(),
-                'latest_commit' => $commit instanceof Commit ? [
-                    'id' => $commit->id,
-                    'body' => Str::limit($commit->body, Commit::PREVIEW_LENGTH, '…'),
-                    'created_at' => $commit->created_at->toJSON(),
-                ] : null,
-            ];
-        });
+        return $people->isEmpty() ? new Collection() : Commit::query()
+            ->select(['id', 'author_id', 'body', 'created_at'])
+            ->whereIn('id', Profile::query()->whereKey($people->pluck('id'))->select(['latest' => $latest]))
+            ->get()
+            ->keyBy('author_id')
+            ->toBase();
     }
 }

@@ -1,20 +1,3 @@
-import type { LiveStream } from '@/types';
-
-// Only type imports from `@/` here: `tests/Unit/*.test.ts` load this file straight from node, which cannot resolve them.
-
-/**
- * The people still live at `now`: drops anyone whose `live.ends_at` is at or before `now` and keeps the server's
- * order (soonest-ending first), so the rail empties itself between polls without a reload.
- */
-export function visibleLive<T extends { live: Pick<LiveStream, 'ends_at'> }>(
-    users: readonly T[],
-    now: Date,
-): T[] {
-    const time = now.getTime();
-
-    return users.filter((user) => new Date(user.live.ends_at).getTime() > time);
-}
-
 /**
  * The roving tabindex target for a key pressed on the item at `current` out of `count` items: ArrowRight moves to
  * the next and ArrowLeft to the previous, both wrapping around the ends, Home goes to the first and End to the

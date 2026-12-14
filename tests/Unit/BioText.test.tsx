@@ -34,10 +34,52 @@ test('keeps the whole bio as copyable text', () => {
     assert.equal(textOf(renderToStaticMarkup(<BioText bio={bio} />)), bio);
 });
 
+test('shrinks a long handle with its badge instead of overflowing a narrow column', () => {
+    const handle = 'W'.repeat(39);
+    const html = renderToStaticMarkup(<BioText bio={`@${handle}`} />);
+    const badge = html.match(/<a [^>]*data-test="bio-mention"[^>]*>/)?.[0];
+
+    assert.ok(badge?.match(/class="[^"]*\bmax-w-full\b/));
+    assert.ok(
+        html.match(
+            new RegExp(
+                `<span class="[^"]*\\bmin-w-0\\b[^"]*\\btruncate\\b[^"]*"><span class="text-\\[0px\\]">@</span>${handle}</span>`,
+            ),
+        ),
+    );
+    assert.equal(textOf(html), `@${handle}`);
+});
+
 test('leaves emails, package names and domains as plain text', () => {
     const bio = 'Mail me@example.com, I use @inertiajs/react and @vue.js';
     const html = renderToStaticMarkup(<BioText bio={bio} />);
 
     assert.ok(!html.includes('<a'));
     assert.equal(textOf(html), bio);
+});
+
+test('opens the users and organizations on dev/null on their profile', () => {
+    const html = renderToStaticMarkup(
+        <BioText
+            bio="Building @Laravel, previously @vercel."
+            profiles={{ laravel: 'laravel' }}
+        />,
+    );
+
+    assert.ok(html.includes('href="/@laravel"'));
+    assert.ok(html.includes('aria-label="@Laravel"'));
+    assert.ok(html.includes('src="https://github.com/Laravel.png?size=40"'));
+    assert.equal(html.match(/target="_blank"/g)?.length, 1);
+    assert.ok(html.includes('href="https://github.com/vercel"'));
+});
+
+test('opens GitHub when no account is on dev/null, sent as an empty array', () => {
+    const html = renderToStaticMarkup(
+        <BioText
+            bio="Hi @length"
+            profiles={[] as unknown as Record<string, string>}
+        />,
+    );
+
+    assert.ok(html.includes('href="https://github.com/length"'));
 });

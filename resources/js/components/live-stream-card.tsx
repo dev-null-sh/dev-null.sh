@@ -1,8 +1,8 @@
 import { Link } from '@inertiajs/react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useState } from 'react';
-import { LiveAvatar } from '@/components/live/live-avatar';
+import { LiveBadge } from '@/components/live-badge';
 import { LiveUntil } from '@/components/live/live-preview-card';
 import { PlatformGlyph } from '@/components/live/platform-glyph';
 import {
@@ -17,10 +17,13 @@ import {
     PopoverAnchor,
     PopoverContent,
 } from '@/components/ui/popover';
+import { UserAvatar } from '@/components/user-avatar';
 import { useHoverIntent } from '@/hooks/use-hover-intent';
+import { useLiveStream } from '@/hooks/use-live-stream';
 import { platformName } from '@/lib/live';
+import { cn, laneColor } from '@/lib/utils';
 import { show } from '@/routes/user';
-import type { LiveStream, User } from '@/types';
+import type { Lane, LiveStream, User } from '@/types';
 
 /**
  * What is on and where, with the provider's link-out. With `canPlay` the thumbnail plays the stream in place, so
@@ -55,9 +58,98 @@ export function LiveStreamCard({
                 <PlatformGlyph platform={stream.platform} />
                 {platformName(stream.platform)}
             </p>
-            <LiveUntil endsAt={stream.ends_at} className="mt-1" />
+            {stream.ends_at && (
+                <LiveUntil endsAt={stream.ends_at} className="mt-1" />
+            )}
             <WatchStreamButton stream={stream} className="mt-3 w-full" />
         </div>
+    );
+}
+
+// The lanes in the order the ring passes them, so neighbours never share a hue family.
+const ringLanes = [0, 5, 1, 3, 2, 4].map((lane) => `var(--lane-${lane})`);
+
+/**
+ * The person's own color holds the first fifth of the ring, then the six lanes follow it round, back into theirs.
+ */
+function ringGradient(color: string): string {
+    const stops = ringLanes.map(
+        (lane, index) => `${lane} ${110 + index * 44}deg`,
+    );
+
+    return `conic-gradient(${color} 0deg 70deg, ${stops.join(', ')}, ${color} 360deg)`;
+}
+
+let offscreen: IntersectionObserver | undefined;
+
+/**
+ * Marks a ring `data-offscreen` while it is out of view, through one observer for the whole page. Chrome can't hand an
+ * unpainted element's animation to the compositor, so a ring spinning below the fold would otherwise restyle the page
+ * on the main thread every frame.
+ */
+function observeOffscreen(element: HTMLElement): () => void {
+    offscreen ??= new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+            entry.target.toggleAttribute(
+                'data-offscreen',
+                !entry.isIntersecting,
+            );
+        }
+    });
+    offscreen.observe(element);
+
+    return () => offscreen?.unobserve(element);
+}
+
+/**
+ * Marks a round avatar as live, inside its nearest positioned parent. With `laneColor` (any CSS color, usually the
+ * person's lane) it draws the live ring over that parent's edge: a 2px conic ring led by that color through the other
+ * lanes, turning once every 9s and still under reduced motion. Pad the parent 4px around the avatar for the 2px
+ * see-through gap. The LIVE pill always hangs on the bottom edge; `className` sizes it to the avatar. `glow` adds a
+ * soft halo for the one whose stream is open. Without `laneColor` only the pill shows, for a parent that draws its
+ * own ring.
+ */
+export function LiveAvatarMarker({
+    laneColor,
+    glow = false,
+    className,
+}: {
+    laneColor?: string;
+    glow?: boolean;
+    className?: string;
+}) {
+    const ring =
+        laneColor === undefined
+            ? undefined
+            : ({ '--live-ring': ringGradient(laneColor) } as CSSProperties);
+
+    return (
+        <>
+            {ring && glow && (
+                <span
+                    aria-hidden
+                    style={ring}
+                    className="pointer-events-none absolute -inset-0.5 rounded-full bg-(image:--live-ring) opacity-50 blur-md motion-safe:animate-live-ring"
+                />
+            )}
+            {ring && (
+                <span
+                    ref={observeOffscreen}
+                    aria-hidden
+                    style={ring}
+                    className="pointer-events-none absolute inset-0 live-ring data-offscreen:[animation-play-state:paused] motion-safe:animate-live-ring"
+                    data-test="live-ring"
+                />
+            )}
+            <LiveBadge
+                className={cn(
+                    'absolute -bottom-1.5 left-1/2 -translate-x-1/2 ring-2 ring-card',
+                    className,
+                )}
+                // On a graph node, it hangs below the ring: the lines go round it and its 2px ring.
+                data-graph-overhang="2"
+            />
+        </>
     );
 }
 
@@ -73,7 +165,10 @@ export function LiveStreamTrigger({
     className,
     children,
 }: {
-    user: Pick<User, 'name' | 'username' | 'avatar_url' | 'lane' | 'live'>;
+    // A commit's author may be an organization, whose lane can be unset; organizations never stream.
+    user: Pick<User, 'id' | 'name' | 'handle' | 'avatar_url' | 'live'> & {
+        lane: Lane | null;
+    };
     hoverCard?: boolean;
     showProfile?: boolean;
     className?: string;
@@ -91,7 +186,7 @@ export function LiveStreamTrigger({
         },
     });
 
-    const stream = user.live;
+    const stream = useLiveStream(user);
 
     if (!stream) {
         return <span className={className}>{children}</span>;
@@ -152,18 +247,29 @@ export function LiveStreamTrigger({
 
                 {showProfile && (
                     <div className="mt-4 flex items-center gap-3 border-t pt-4">
-                        <LiveAvatar user={user} size={40} surface="popover" />
+                        <span className="relative flex shrink-0 rounded-full p-1">
+                            <UserAvatar user={user} className="size-11" />
+                            <LiveAvatarMarker
+                                laneColor={
+                                    user.lane === null
+                                        ? undefined
+                                        : laneColor(user.lane)
+                                }
+                                className="px-1 text-[9px] leading-3.5 ring-popover"
+                            />
+                        </span>
                         <div className="min-w-0 flex-1">
                             <p className="truncate font-semibold">
                                 {user.name}
                             </p>
                             <p className="truncate font-mono text-[13px] text-muted-foreground">
-                                @{user.username}
+                                @{user.handle}
                             </p>
                         </div>
                         <Button variant="secondary" asChild>
                             <Link
                                 href={show(user)}
+                                prefetch
                                 onClick={() => setIsSheetOpen(false)}
                             >
                                 Open profile

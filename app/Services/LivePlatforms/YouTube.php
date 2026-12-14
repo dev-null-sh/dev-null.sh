@@ -9,7 +9,6 @@ use App\Dto\LiveStream;
 use App\Enums\LivePlatform;
 use App\Services\EmbedProviders\YouTube as YouTubeEmbeds;
 use App\Services\Embeds;
-use Carbon\CarbonInterface;
 use Uri\WhatWg\Url;
 
 final readonly class YouTube implements LivePlatformDriver
@@ -31,13 +30,13 @@ final readonly class YouTube implements LivePlatformDriver
      * The link becomes its plain watch page, so a link to the embed or with a start time opens the stream itself.
      * While a video is live, its `hqdefault_live` thumbnail follows the stream rather than staying on its first frame.
      */
-    public function stream(string $url, CarbonInterface $endsAt): LiveStream
+    public function stream(string $url): LiveStream
     {
         $videoId = $this->videoId($url);
 
         $link = "https://www.youtube.com/watch?v={$videoId}";
 
-        return new LiveStream(LivePlatform::YouTube, $link, "https://i.ytimg.com/vi/{$videoId}/hqdefault_live.jpg", $endsAt, $this->players->for($link));
+        return new LiveStream(LivePlatform::YouTube, $link, "https://i.ytimg.com/vi/{$videoId}/hqdefault_live.jpg", $this->players->for($link));
     }
 
     /**

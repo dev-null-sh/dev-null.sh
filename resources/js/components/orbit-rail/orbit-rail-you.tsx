@@ -1,12 +1,13 @@
 import { Plus } from 'lucide-react';
-import { LiveAvatar } from '@/components/live/live-avatar';
+import { LiveAvatarMarker } from '@/components/live-stream-card';
 import type { OrbitRailSlotProps } from '@/components/orbit-rail/orbit-rail-item';
-import { OrbitRailSlot } from '@/components/orbit-rail/orbit-rail-item';
+import {
+    liveLabel,
+    OrbitRailSlot,
+} from '@/components/orbit-rail/orbit-rail-item';
 import { UserAvatar } from '@/components/user-avatar';
-import { useLiveUntil } from '@/hooks/use-live-until';
-import { platformName } from '@/lib/live';
-import { cn } from '@/lib/utils';
-import type { LiveStream, Profile } from '@/types';
+import { cn, laneColor } from '@/lib/utils';
+import type { LiveStream, User } from '@/types';
 
 /**
  * The always-first "You" slot that keeps the rail from popping in: a dashed ring with a plus that opens
@@ -14,12 +15,28 @@ import type { LiveStream, Profile } from '@/types';
  */
 export function OrbitRailYou({
     user,
+    stream,
     ...slot
 }: OrbitRailSlotProps & {
-    user: Pick<Profile, 'name' | 'username' | 'avatar_url' | 'lane' | 'live'>;
+    user: Pick<User, 'name' | 'avatar_url' | 'lane'>;
+    stream: LiveStream | null;
 }) {
-    if (user.live) {
-        return <LiveYou user={user} stream={user.live} {...slot} />;
+    if (stream) {
+        return (
+            <OrbitRailSlot
+                {...slot}
+                label={liveLabel('You are', stream)}
+                handle="you"
+                data-test="orbit-rail-you"
+            >
+                <UserAvatar user={user} pixels={72} className="size-9" />
+                <LiveAvatarMarker
+                    laneColor={laneColor(user.lane)}
+                    glow={slot.isActive}
+                    className="px-1 text-[8px] leading-3"
+                />
+            </OrbitRailSlot>
+        );
     }
 
     return (
@@ -57,33 +74,6 @@ export function OrbitRailYou({
             >
                 <Plus className="size-2.5" strokeWidth={3.5} />
             </span>
-        </OrbitRailSlot>
-    );
-}
-
-function LiveYou({
-    user,
-    stream,
-    ...slot
-}: OrbitRailSlotProps & {
-    user: Pick<Profile, 'name' | 'avatar_url' | 'lane'>;
-    stream: LiveStream;
-}) {
-    const time = useLiveUntil(stream.ends_at);
-    const platform = platformName(stream.platform);
-
-    return (
-        <OrbitRailSlot
-            {...slot}
-            label={
-                time === null
-                    ? `You are live on ${platform}`
-                    : `You are live on ${platform} until ${time.until}`
-            }
-            handle="you"
-            data-test="orbit-rail-you"
-        >
-            <LiveAvatar user={user} size={36} active={slot.isActive} />
         </OrbitRailSlot>
     );
 }

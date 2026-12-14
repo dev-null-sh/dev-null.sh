@@ -21,10 +21,17 @@ const maxHours = 12;
 
 const defaultHours = 2;
 
-/**
- * The go-live form (`PUT settings/live`): a stream URL and how many hours to show it as live, from the profile menu
- * or the rail's You slot.
- */
+export function endStream(callbacks?: {
+    onStart?: () => void;
+    onFinish?: () => void;
+}): void {
+    router.visit(UserLiveController.destroy(), {
+        preserveScroll: true,
+        ...callbacks,
+        onSuccess: () => router.flushAll(),
+    });
+}
+
 export function GoLiveDialog({
     open,
     onOpenChange,
@@ -133,22 +140,4 @@ export function GoLiveDialog({
             </DialogContent>
         </Dialog>
     );
-}
-
-/**
- * Ends your stream (`DELETE settings/live`) and flushes cached pages so no live marker lingers; `isEnding` is true
- * while the request runs.
- */
-export function useEndStream(): { endStream: () => void; isEnding: boolean } {
-    const [isEnding, setIsEnding] = useState(false);
-
-    const endStream = () =>
-        router.visit(UserLiveController.destroy(), {
-            preserveScroll: true,
-            onStart: () => setIsEnding(true),
-            onFinish: () => setIsEnding(false),
-            onSuccess: () => router.flushAll(),
-        });
-
-    return { endStream, isEnding };
 }

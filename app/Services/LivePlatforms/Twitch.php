@@ -9,7 +9,6 @@ use App\Dto\LiveStream;
 use App\Enums\LivePlatform;
 use App\Services\EmbedProviders\Twitch as TwitchEmbeds;
 use App\Services\Embeds;
-use Carbon\CarbonInterface;
 use Uri\WhatWg\Url;
 
 final readonly class Twitch implements LivePlatformDriver
@@ -29,16 +28,16 @@ final readonly class Twitch implements LivePlatformDriver
 
     /**
      * The stream link points to the channel page on Twitch.
-     * While a channel is live, its preview thumbnail is updated periodically. 640px wide is sharp on the 184px card at
-     * any density and close to 2x on the widest sheet, with a quarter of the pixels of 1280px.
+     * While a channel is live, its preview thumbnail is updated periodically. 640px wide is sharper than YouTube's
+     * live thumbnail and over 1.5x on the widest card that shows it, for a quarter of the pixels of 1280px.
      */
-    public function stream(string $url, CarbonInterface $endsAt): LiveStream
+    public function stream(string $url): LiveStream
     {
         $channel = $this->channel($url);
 
         $link = "https://www.twitch.tv/{$channel}";
 
-        return new LiveStream(LivePlatform::Twitch, $link, "https://static-cdn.jtvnw.net/previews-ttv/live_user_{$channel}-640x360.jpg", $endsAt, $this->players->for($link));
+        return new LiveStream(LivePlatform::Twitch, $link, "https://static-cdn.jtvnw.net/previews-ttv/live_user_{$channel}-640x360.jpg", $this->players->for($link));
     }
 
     /**

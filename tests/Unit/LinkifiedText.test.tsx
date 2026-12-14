@@ -9,7 +9,9 @@ import { ConversationList } from '../../resources/js/components/chat/conversatio
 import { MessageText } from '../../resources/js/components/chat/message-parts';
 import { CommitBody } from '../../resources/js/components/commit-body';
 import {
+    Hashtag,
     LinkifiedText,
+    typedGuildHandles,
     typedLinks,
 } from '../../resources/js/components/linkified-text';
 import { WordmarkText } from '../../resources/js/components/wordmark-text';
@@ -79,7 +81,10 @@ test('the counter discounts commit links but not issue links', () => {
     );
 });
 
-function renderPage(content: ReactElement): string {
+function renderPage(
+    content: ReactElement,
+    props: Record<string, unknown> = {},
+): string {
     return renderToStaticMarkup(
         <App
             initialComponent={() => content}
@@ -88,7 +93,11 @@ function renderPage(content: ReactElement): string {
                     component: 'Commit',
                     url: '/',
                     version: null,
-                    props: { errors: {}, auth: { user: null, pasteis: null } },
+                    props: {
+                        errors: {},
+                        auth: { user: null, pasteis: null },
+                        ...props,
+                    },
                     clearHistory: false,
                     encryptHistory: false,
                 } as unknown as ComponentProps<typeof App>['initialPage']
@@ -96,6 +105,143 @@ function renderPage(content: ReactElement): string {
         />,
     );
 }
+
+test('renders loaded guild badges on the first paint without a shared catalogue', () => {
+    const content = (
+        <CommitBody
+            segments={bodySegments(
+                'Hiring #JoBs, exploring #rust. `#jobs` https://example.com/#jobs',
+            )}
+            mentions={null}
+            guildMentions={{
+                jobs: {
+                    handle: 'jobs',
+                    name: 'Job Board',
+                    emoji: '💼',
+                    icon_url: null,
+                },
+            }}
+        />
+    );
+    const auth = { user: { id: 'viewer' }, pasteis: null };
+    const markup = renderPage(content, {
+        auth,
+        guildsEnabled: true,
+    });
+
+    assert.equal((markup.match(/href="\/guilds\/jobs"/g) ?? []).length, 1);
+    assert.match(markup, /aria-label="Job Board, #JoBs guild"/);
+    assert.match(markup, /href="\/search\?q=%23rust"/);
+    assert.match(markup, /<code[^>]*>#jobs<\/code>/);
+    assert.match(markup, /href="https:\/\/example.com\/#jobs"/);
+
+    const ordinary = renderPage(content, { auth, guildsEnabled: false });
+    assert.doesNotMatch(ordinary, /\/guilds\//);
+    assert.match(ordinary, /Job Board/);
+    assert.match(ordinary, /data-test="guild-mention"/);
+});
+
+test('explicit posted guild metadata wins over mention metadata', () => {
+    const markup = renderPage(
+        <Hashtag
+            hashtag="#jobs"
+            guild={{
+                handle: 'jobs',
+                name: 'Posted board',
+                emoji: '💼',
+                icon_url: null,
+            }}
+            guildMentions={{
+                jobs: {
+                    handle: 'jobs',
+                    name: 'Other board',
+                    emoji: '🦀',
+                    icon_url: null,
+                },
+            }}
+        />,
+    );
+
+    assert.match(markup, /Posted board/);
+    assert.doesNotMatch(markup, /Other board/);
+});
+
+test('private message bodies render their provided badge metadata on first paint', () => {
+    const markup = renderPage(
+        <MessageText
+            message={{
+                body: '#rust',
+                guild_mentions: {
+                    rust: {
+                        handle: 'rust',
+                        name: 'Rustaceans',
+                        emoji: '🦀',
+                        icon_url: null,
+                    },
+                },
+            }}
+            isMine={false}
+        />,
+        { auth: { user: { id: 'viewer' } }, guildsEnabled: true },
+    );
+
+    assert.match(markup, /href="\/guilds\/rust"/);
+    assert.match(markup, /Rustaceans/);
+});
+
+test('draft guild lookups deduplicate case and ignore code, URLs and unfinished code', () => {
+    assert.deepEqual(
+        typedGuildHandles(
+            '#JoBs #jobs #rust `#code` https://example.com/#url\n```\n#fence',
+        ),
+        ['jobs', 'rust'],
+    );
+    assert.deepEqual(typedGuildHandles('`#unfinished'), []);
+});
+
+for (const [body, handles] of [
+    [
+        'https://example.com/#rust https://example.com?q=#jobs example.com#help',
+        [],
+    ],
+    [
+        '#abc #abcd #abcdef #abcdefab #000 #rust',
+        ['abc', 'abcd', 'abcdef', 'abcdefab', 'rust'],
+    ],
+    ['color(#abc) #abc #rust', ['abc', 'rust']],
+    ['#abc-x (#abc) #abc.com', ['abc']],
+    ['>#rust\n> #jobs\n>#RUST', ['rust', 'jobs']],
+    ['text\r\n>#rust\r\n>#abc', ['rust', 'abc']],
+    ['>>#rust\n`code`>#jobs\n`>#help`', []],
+    ['>https://example.com#jobs\n>#abc\n>#rust', ['abc', 'rust']],
+] as const) {
+    test(`draft guild detection agrees with rendered hashtags for ${body}`, () => {
+        assert.deepEqual(typedGuildHandles(body), handles);
+        const markup = renderPage(
+            <CommitBody segments={bodySegments(body)} mentions={null} />,
+            { auth: { user: { id: 'viewer' }, pasteis: null } },
+        );
+        const rendered = [
+            ...markup.matchAll(/data-test="hashtag"[^>]*>([^<]*)</g),
+        ].map((match) => match[1].slice(1).toLowerCase());
+
+        assert.deepEqual([...new Set(rendered)], handles);
+    });
+}
+
+test('missing metadata and inherited keys remain ordinary hashtags', () => {
+    const markup = renderPage(
+        <LinkifiedText
+            text="#constructor #jobs"
+            mentions={null}
+            guildMentions={{}}
+        />,
+        { auth: { user: { id: 'viewer' } }, guildsEnabled: true },
+    );
+
+    assert.doesNotMatch(markup, /data-test="guild-mention"/);
+    assert.equal((markup.match(/data-test="hashtag"/g) ?? []).length, 2);
+});
 
 test('keeps stable mention links alongside shortened URLs and their full copyable text', () => {
     const id = '019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b';
@@ -115,12 +261,65 @@ test('keeps stable mention links alongside shortened URLs and their full copyabl
     assert.equal(html.replace(/<[^>]*>/g, '').replace('…', ''), text);
 });
 
-test('leaves mentions without captured identities as plain text', () => {
+test('links captured organization mentions to their page, a user of the same name first', () => {
+    const userId = '019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b';
+    const organizationId = '019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5c';
     const html = renderToStaticMarkup(
-        <LinkifiedText text="Thanks @original!" mentions={null} />,
+        <LinkifiedText
+            text="Thanks @Laravel and @tom!"
+            mentions={{ tom: userId }}
+            organizationMentions={{
+                laravel: organizationId,
+                tom: organizationId,
+            }}
+        />,
     );
 
-    assert.equal(html, 'Thanks @original!');
+    assert.ok(
+        html.includes(`href="/mentions/organizations/${organizationId}"`),
+    );
+    assert.ok(html.includes('>@Laravel</a>'));
+    assert.equal(html.match(/data-test="organization-mention"/g)?.length, 1);
+    assert.ok(html.includes(`href="/mentions/${userId}"`));
+    assert.equal(html.match(/data-test="mention"/g)?.length, 1);
+});
+
+test('leaves organization mentions as plain text in static bodies', () => {
+    const html = renderToStaticMarkup(
+        <LinkifiedText
+            text="Thanks @laravel!"
+            mentions={null}
+            organizationMentions={{
+                laravel: '019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5c',
+            }}
+            isStatic
+        />,
+    );
+
+    assert.equal(html, 'Thanks @laravel!');
+});
+
+test('links mentions of anyone else to their page, which looks them up on GitHub', () => {
+    const html = renderToStaticMarkup(
+        <LinkifiedText text="Thanks @Original!" mentions={null} />,
+    );
+
+    assert.equal(
+        html,
+        'Thanks <a rel="nofollow" class="font-medium text-primary hover:underline" data-test="handle-mention" href="/@Original">@Original</a>!',
+    );
+});
+
+test('leaves mentions of anyone else as text where only captured ones link, as in remotes', () => {
+    const html = renderToStaticMarkup(
+        <LinkifiedText
+            text="Thanks @Original!"
+            mentions={null}
+            linksEveryMention={false}
+        />,
+    );
+
+    assert.equal(html, 'Thanks @Original!');
 });
 
 test('keeps captured mention identities in regular bodies alongside highlighted code', () => {
@@ -133,6 +332,7 @@ test('keeps captured mention identities in regular bodies alongside highlighted 
                 {
                     type: 'block',
                     language: 'php',
+                    filename: null,
                     html: '<span class="hl-comment">// @ORIGINAL</span>',
                 },
             ]}
@@ -143,7 +343,7 @@ test('keeps captured mention identities in regular bodies alongside highlighted 
     assert.ok(html.includes(`href="/mentions/${id}"`));
     assert.ok(html.includes('>@ORIGINAL</a>'));
     assert.equal(html.match(/data-test="mention"/g)?.length, 1);
-    assert.ok(html.includes('and @unknown!'));
+    assert.match(html, /and <a[^>]*href="\/@unknown"[^>]*>@unknown<\/a>!/);
     assert.match(html, /<code[^>]*>@ORIGINAL<\/code>/);
     assert.match(
         html,
@@ -268,6 +468,26 @@ for (const [text, trailing] of [
     });
 }
 
+test('hides the slash after a bare host without an ellipsis while retaining the full URL', () => {
+    const slashed = 'https://www.example.com/';
+    const markup = renderToStaticMarkup(
+        <LinkifiedText text={slashed} mentions={null} />,
+    );
+
+    assert.ok(markup.includes(`href="${slashed}"`));
+    assert.ok(markup.includes('>example.com<span class="text-[0px]">/</span>'));
+    assert.ok(!markup.includes('…'));
+    assert.equal(markup.replace(/<[^>]+>/g, ''), slashed);
+});
+
+test('keeps the trailing slash of a path', () => {
+    const markup = renderToStaticMarkup(
+        <LinkifiedText text="https://laravel.com/docs/" mentions={null} />,
+    );
+
+    assert.ok(markup.includes('>laravel.com/docs/<'));
+});
+
 test('keeps every distinct card URL in order without joining prose across code', () => {
     assert.deepEqual(
         typedLinks(
@@ -296,7 +516,7 @@ test('renders /dev/null as the wordmark while keeping its text', () => {
     assert.equal(markup.replace(/<[^>]+>/g, ''), text);
 });
 
-test('leaves /dev/null inside longer paths, words, URLs and usernames as text', () => {
+test('leaves /dev/null inside longer paths, words, URLs and handles as text', () => {
     const text =
         '/dev/nullable /dev/null/log a/dev/null /dev/null_1 /DEV/NULL https://example.com/dev/null @devnull';
     const markup = renderToStaticMarkup(
@@ -480,25 +700,177 @@ for (const [kind, path] of [
     });
 }
 
+const sha = '4fa008fe2c9b1d3e5f7a9b0c1d2e3f4a5b6c7d8e';
+
+for (const [url, label, description] of [
+    [
+        'https://github.com/laravel/framework/commit/4fa008f',
+        'laravel/framework@4fa008f',
+        'laravel/framework commit 4fa008f',
+    ],
+    [
+        `https://github.com/laravel/framework/commit/${sha}`,
+        'laravel/framework@4fa008f',
+        'laravel/framework commit 4fa008f',
+    ],
+    [
+        'https://github.com/laravel/framework/compare/v12.0.0...v12.1.0',
+        'laravel/framework@v12.0.0...v12.1.0',
+        'laravel/framework comparison v12.0.0...v12.1.0',
+    ],
+    [
+        `https://github.com/laravel/framework/compare/12.x..${sha}`,
+        'laravel/framework@12.x..4fa008f',
+        'laravel/framework comparison 12.x..4fa008f',
+    ],
+    [
+        'https://github.com/laravel/framework/Pull/42',
+        'laravel/framework#42',
+        'laravel/framework pull request #42',
+    ],
+    [
+        'https://github.com/laravel/framework/COMMIT/4fa008f',
+        'laravel/framework@4fa008f',
+        'laravel/framework commit 4fa008f',
+    ],
+    [
+        'https://github.com/laravel/framework/releases/tag/v12.1.0',
+        'laravel/framework@v12.1.0',
+        'laravel/framework release v12.1.0',
+    ],
+    [
+        'https://github.com/laravel/framework/releases/tag/packages/queue-1.0',
+        'laravel/framework@packages/queue-1.0',
+        'laravel/framework release packages/queue-1.0',
+    ],
+    [
+        'https://github.com/laravel/framework/discussions/42',
+        'laravel/framework#42',
+        'laravel/framework discussion #42',
+    ],
+    [
+        'https://github.com/laravel/framework/issues/42#issuecomment-1',
+        'laravel/framework#42 (comment)',
+        'laravel/framework comment on issue #42',
+    ],
+    [
+        'https://github.com/laravel/framework/pull/42#discussion_r123',
+        'laravel/framework#42 (comment)',
+        'laravel/framework comment on pull request #42',
+    ],
+    [
+        'https://github.com/laravel/framework/pull/42#pullrequestreview-7',
+        'laravel/framework#42 (review)',
+        'laravel/framework review on pull request #42',
+    ],
+    [
+        'https://github.com/laravel/framework/discussions/42#discussioncomment-9',
+        'laravel/framework#42 (comment)',
+        'laravel/framework comment on discussion #42',
+    ],
+    ['https://github.com/taylorotwell', 'taylorotwell', 'taylorotwell'],
+    ['https://github.com/orgs/laravel', 'laravel', 'laravel'],
+    [
+        'https://github.com/dev-null-sh/dev-null.sh/blob/production/app/Services/TheAlgorithm.php',
+        'dev-null-sh/dev-null.sh:TheAlgorithm.php',
+        'dev-null-sh/dev-null.sh file app/Services/TheAlgorithm.php',
+    ],
+    [
+        'https://github.com/laravel/framework/blob/12.x/README.md#L10',
+        'laravel/framework:README.md:10',
+        'laravel/framework file README.md, line 10',
+    ],
+    [
+        `https://github.com/laravel/framework/blob/${sha}/src/Illuminate/Support/Str.php#L10-L20`,
+        'laravel/framework:Str.php:10-20',
+        'laravel/framework file src/Illuminate/Support/Str.php, lines 10 to 20',
+    ],
+    [
+        'https://github.com/laravel/framework/blob/12.x/docs/read%20me.md',
+        'laravel/framework:read me.md',
+        'laravel/framework file docs/read me.md',
+    ],
+    [
+        'https://github.com/laravel/framework/tree/12.x/src/Illuminate',
+        'laravel/framework:Illuminate/',
+        'laravel/framework folder src/Illuminate',
+    ],
+]) {
+    test(`shows a GitHub link as GitHub writes it: ${url}`, () => {
+        const text = `see ${url}.`;
+        const markup = renderToStaticMarkup(
+            <LinkifiedText text={text} mentions={null} />,
+        );
+
+        assert.ok(markup.includes(`href="${url}"`));
+        assert.ok(markup.includes(`title="${url}"`));
+        assert.ok(markup.includes(`aria-label="${description} on GitHub"`));
+        assert.equal(markup.replace(/<[^>]+>/g, ''), `see ${url}${label}.`);
+        assert.equal(
+            markup
+                .replace(/<span aria-hidden="true"[^>]*>.*?<\/span><\/a>/g, '')
+                .replace(/<[^>]+>/g, ''),
+            text,
+        );
+    });
+}
+
 for (const link of [
-    'https://github.com/laravel',
+    'https://github.com/laravel/',
+    'https://github.com/laravel?tab=repositories',
+    'https://github.com/laravel#top',
+    'https://github.com/-laravel',
+    'https://github.com/orgs',
+    'https://github.com/orgs/laravel/people',
+    'https://github.com/orgs/-laravel',
     'https://github.com/laravel/framework/',
-    'https://github.com/laravel/framework/blob/12.x/README.md',
+    'https://github.com/laravel/framework/blob/12.x',
+    'https://github.com/laravel/framework/blob/12.x/README.md/',
+    'https://github.com/laravel/framework/blob/12.x/README.md#readme',
+    'https://github.com/laravel/framework/blob/12.x/README.md#L0',
     'https://github.com/laravel/framework/tree/12.x',
+    'https://github.com/laravel/framework/tree/12.x/src#L10',
     'https://github.com/laravel/framework/releases',
-    'https://github.com/laravel/framework/commit/4fa008f',
+    'https://github.com/laravel/framework/releases/tag',
+    'https://github.com/laravel/framework/releases/tag/v12.1.0/',
+    'https://github.com/laravel/framework/releases/latest',
+    'https://github.com/laravel/framework/commit/4fa00',
+    'https://github.com/laravel/framework/commit/4fa008g',
+    'https://github.com/laravel/framework/commit/4fa008f/',
+    `https://github.com/laravel/framework/commit/${sha}0`,
+    'https://github.com/laravel/framework/commit/4fa008f#diff-1',
+    'https://github.com/laravel/framework/compare/12.x',
+    'https://github.com/laravel/framework/compare/a...b...c',
+    'https://github.com/laravel/framework/compare/...b',
+    'https://user:secret@github.com/laravel/framework',
+    'https://user@github.com/laravel/framework/issues/42',
+    'https://github.com:8443/laravel/framework',
     'https://github.com/laravel/framework/pull/42/files',
     'https://github.com/laravel/framework/pull/42/',
     'https://github.com/laravel/framework/issues/0',
     'https://github.com/laravel/framework/issues/042',
     'https://github.com/laravel/framework/issues',
-    'https://github.com/laravel/framework/issues/42#issuecomment-1',
+    'https://github.com/laravel/framework/issues/42#top',
+    'https://github.com/laravel/framework/issues/42#issuecomment-',
     'https://github.com/laravel/framework/issues/42?page=2',
-    'https://github.com/laravel/framework/discussions/42',
+    'https://github.com/laravel/framework/discussions/0',
+    'https://github.com/laravel/framework/discussions',
+    'https://github.com/laravel/framework/constructor/42',
+    'https://github.com/laravel/framework/constructor/42#x',
+    'https://github.com/laravel/framework/__proto__/42#x',
+    'https://github.com/laravel/framework/toString/42',
     'https://github.com/laravel/framework?tab=readme',
     'https://github.com/laravel/framework#readme',
     'https://github.com/features/actions',
-    'https://github.com/orgs/laravel',
+    'https://github.com/features',
+    'https://github.com/dashboard',
+    'https://github.com/copilot',
+    'https://github.com/readme',
+    'https://github.com/signup',
+    'https://github.com/blog',
+    'https://github.com/education',
+    'https://github.com/enterprises',
+    'https://github.com/mobile',
     'https://github.com/settings/profile',
     'https://gist.github.com/laravel/framework',
     'https://notgithub.com/laravel/framework',
@@ -513,20 +885,65 @@ for (const link of [
     });
 }
 
-test('shows a hex color with a swatch of it', () => {
+test('gives a bare hex-shaped hashtag its guild or search link and renders an explicit swatch', () => {
+    const content = (
+        <LinkifiedText
+            text="#dead color(#dead) #ff8a4c #000"
+            mentions={null}
+            guildMentions={{
+                dead: {
+                    handle: 'dead',
+                    name: 'Dead',
+                    emoji: '💻',
+                    icon_url: null,
+                },
+            }}
+        />
+    );
+    const auth = { user: { id: 'viewer' }, pasteis: null };
+    const html = renderPage(content, {
+        auth,
+        guildsEnabled: true,
+    });
+
+    assert.equal((html.match(/href="\/guilds\/dead"/g) ?? []).length, 1);
+    assert.match(html, /href="\/search\?q=%23ff8a4c"/);
+    assert.equal((html.match(/data-test="color"/g) ?? []).length, 2);
+    assert.match(html, /background-color:#dead"><\/span>#dead<\/span>/);
+    assert.match(html, /background-color:#000/);
+
+    const withoutGuild = renderPage(
+        <LinkifiedText
+            text="#dead color(#dead) #ff8a4c #000"
+            mentions={null}
+        />,
+        { auth, guildsEnabled: true },
+    );
+    assert.equal(
+        (withoutGuild.match(/href="\/search\?q=%23dead"/g) ?? []).length,
+        1,
+    );
+});
+
+test('shows the hex value and swatch without the color markup', () => {
     const html = renderToStaticMarkup(
-        <LinkifiedText text="Brand orange is #ff8a4c." mentions={null} />,
+        <LinkifiedText
+            text="Brand orange is COLOR(#FF8A4C)."
+            mentions={null}
+        />,
     );
 
     assert.ok(html.includes('data-test="color"'));
-    assert.ok(html.includes('background-color:#ff8a4c'));
-    assert.equal(html.replace(/<[^>]*>/g, ''), 'Brand orange is #ff8a4c.');
+    assert.ok(html.includes('background-color:#FF8A4C'));
+    assert.equal(html.replace(/<[^>]*>/g, ''), 'Brand orange is #FF8A4C.');
 });
 
 test('shows no swatch for a color in code when given a whole body', () => {
     const html = renderToStaticMarkup(
         <LinkifiedText
-            text={'see `#fff` and\n```\n#abc\n```\nthen #ff8a4c'}
+            text={
+                'see `color(#fff)` and\n```\ncolor(#abc)\n```\nthen color(#ff8a4c)'
+            }
             mentions={null}
         />,
     );
@@ -538,7 +955,7 @@ test('shows no swatch for a color in code when given a whole body', () => {
 test('shows swatches next to links, mentions and wordmarks', () => {
     const html = renderToStaticMarkup(
         <LinkifiedText
-            text="#fff on /dev/null by @Alice at https://example.com/#abc, then #abc"
+            text="#000 on /dev/null by @Alice at https://example.com/#abc, then color(#abc)"
             mentions={{ alice: '019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b' }}
         />,
     );
@@ -554,10 +971,10 @@ test('shows a swatch for a color that starts a quoted line at the start of a who
             <LinkifiedText text={text} mentions={null} startsText />,
         ).match(/data-test="color"/g)?.length ?? 0;
 
-    assert.equal(colors('>#fff'), 1);
-    assert.equal(colors('line\n>#fff'), 1);
-    assert.equal(colors('>>#fff'), 0);
-    assert.equal(colors('`x`>#fff'), 0);
+    assert.equal(colors('>#0ff'), 1);
+    assert.equal(colors('line\n>#0ff'), 1);
+    assert.equal(colors('>>#0ff'), 0);
+    assert.equal(colors('`x`>#0ff'), 0);
 });
 
 test('styles every standalone brand mention in UI copy without changing its text', () => {
@@ -595,7 +1012,7 @@ for (const kind of ['direct', 'org'] as const) {
             const user: User = {
                 id: 'viewer',
                 name: 'Alex Morgan',
-                username: 'alex',
+                handle: 'alex',
                 avatar_url: null,
                 bio: null,
                 company: null,
@@ -613,7 +1030,7 @@ for (const kind of ['direct', 'org'] as const) {
                 ...user,
                 id: 'sender',
                 name: 'Sam Rivera',
-                username: 'sam',
+                handle: 'sam',
             };
             const sender = outgoing ? user : partner;
             const body = '```sh\ncat > /dev/null\n```\nBack to /dev/null.';
@@ -642,6 +1059,10 @@ for (const kind of ['direct', 'org'] as const) {
                             partner_read_through_id: 0,
                             partner_read_at: null,
                             is_archived: false,
+                            last_incoming_message_id: null,
+                            last_incoming_sender: null,
+                            pinned_at: null,
+                            muted_until_at: null,
                         },
                     ]}
                 />,
@@ -658,7 +1079,7 @@ for (const kind of ['direct', 'org'] as const) {
 
 test('gives the text on each side of a color its own key', () => {
     const element = LinkifiedText({
-        text: 'Brand #ff8a4c, white',
+        text: 'Brand color(#ff8a4c), white',
         mentions: {},
     }) as ReactElement<{ children: unknown }>;
     const parts = [element.props.children].flat(Infinity) as ReactElement[];
@@ -667,3 +1088,94 @@ test('gives the text on each side of a color its own key', () => {
     assert.equal(parts.length, 3);
     assert.equal(new Set(keys).size, keys.length, keys.join(', '));
 });
+
+for (const [url, label, shown] of [
+    [
+        'https://gitlab.com/gitlab-org/gitlab',
+        'gitlab-org/gitlab on GitLab',
+        'gitlab-org/gitlab',
+    ],
+    [
+        'https://gitlab.com/gitlab-org/gitlab/-/issues/42',
+        'gitlab-org/gitlab issue #42 on GitLab',
+        'gitlab-org/gitlab#42',
+    ],
+    [
+        'https://gitlab.com/gitlab-org/gitlab/-/merge_requests/42',
+        'gitlab-org/gitlab merge request !42 on GitLab',
+        'gitlab-org/gitlab!42',
+    ],
+    [
+        'https://codeberg.org/forgejo/forgejo',
+        'forgejo/forgejo on Codeberg',
+        'forgejo/forgejo',
+    ],
+    [
+        'https://codeberg.org/forgejo/forgejo/issues/42',
+        'forgejo/forgejo issue #42 on Codeberg',
+        'forgejo/forgejo#42',
+    ],
+    [
+        'https://codeberg.org/forgejo/forgejo/pulls/42',
+        'forgejo/forgejo pull request #42 on Codeberg',
+        'forgejo/forgejo#42',
+    ],
+    [
+        'https://codeberg.org/some.user/my_repo',
+        'some.user/my_repo on Codeberg',
+        'some.user/my_repo',
+    ],
+]) {
+    test(`shows a link to another forge as its forge writes it: ${url}`, () => {
+        const text = `see ${url}.`;
+        const markup = renderToStaticMarkup(
+            <LinkifiedText text={text} mentions={null} />,
+        );
+
+        assert.ok(markup.includes(`href="${url}"`));
+        assert.ok(markup.includes(`aria-label="${label}"`));
+        assert.equal(markup.replace(/<[^>]+>/g, ''), `see ${url}${shown}.`);
+        assert.equal(
+            markup
+                .replace(/<span aria-hidden="true"[^>]*>.*?<\/span><\/a>/g, '')
+                .replace(/<[^>]+>/g, ''),
+            text,
+        );
+    });
+}
+
+test('shows a link to another forge without a link when static', () => {
+    const url = 'https://codeberg.org/forgejo/forgejo';
+    const markup = renderToStaticMarkup(
+        <LinkifiedText text={url} mentions={null} isStatic />,
+    );
+
+    assert.ok(!markup.includes('<a'));
+    assert.ok(markup.includes(`title="${url}"`));
+    assert.equal(markup.replace(/<[^>]+>/g, ''), `${url}forgejo/forgejo`);
+});
+
+for (const link of [
+    'https://gitlab.com/gitlab-org',
+    'https://gitlab.com/gitlab-org/frontend/gitlab-ui',
+    'https://gitlab.com/gitlab-org/gitlab/-/tree/master',
+    'https://gitlab.com/gitlab-org/gitlab/issues/42',
+    'https://gitlab.com/gitlab-org/gitlab/-/pulls/42',
+    'https://gitlab.com/explore/projects',
+    'https://gitlab.com/users/sign_in',
+    'https://codeberg.org/forgejo',
+    'https://codeberg.org/forgejo/forgejo/pull/42',
+    'https://codeberg.org/forgejo/forgejo/src/branch/forgejo',
+    'https://codeberg.org/user/login',
+    'https://codeberg.org/explore/repos',
+    'https://notcodeberg.org/forgejo/forgejo',
+]) {
+    test(`keeps other forge links as URLs: ${link}`, () => {
+        const markup = renderToStaticMarkup(
+            <LinkifiedText text={link} mentions={null} />,
+        );
+
+        assert.ok(!markup.includes('aria-label'));
+        assert.ok(markup.includes(`href="${link}"`));
+    });
+}

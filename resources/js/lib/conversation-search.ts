@@ -12,8 +12,10 @@ export function conversationsMatching(
     const needle = term.toLowerCase();
     const isMatch = (value: string | null) =>
         value?.toLowerCase().includes(needle) ?? false;
-    const isPersonMatch = ({ username, name }: User) =>
-        isMatch(username) || isMatch(name);
+    const isPersonMatch = ({ handle, name }: User) =>
+        isMatch(handle) || isMatch(name);
+
+    const seen = new Set<string>();
 
     return [
         ...found,
@@ -26,8 +28,12 @@ export function conversationsMatching(
                     isPersonMatch(user),
                 ),
         ),
-    ].filter(
-        (conversation, index, all) =>
-            all.findIndex(({ id }) => id === conversation.id) === index,
-    );
+    ].filter(({ id }) => {
+        if (seen.has(id)) {
+            return false;
+        }
+
+        seen.add(id);
+        return true;
+    });
 }

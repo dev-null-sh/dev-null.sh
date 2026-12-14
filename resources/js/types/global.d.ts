@@ -1,6 +1,7 @@
-import type { Auth, SuggestedUser } from '@/types/auth';
+import type { SharedClock } from '@/lib/utils';
+import type { Auth, LiveFollowed, SuggestedUser } from '@/types/auth';
 import type { Commit } from '@/types/commit';
-import type { LiveFollowingUser } from '@/types/live';
+import type { JoinedGuild } from '@/types/guild';
 import type {
     CommittedFlash,
     DeletedFlash,
@@ -18,20 +19,38 @@ declare module '@inertiajs/core' {
             deleted?: DeletedFlash;
             restored?: Commit;
             scheduled?: boolean;
+            submitted?: string;
             localSignIn?: boolean;
             signedUp?: boolean;
+            claimFailed?: { message: string; githubUrl: string | null };
+            lookupThrottled?: true;
         };
         sharedPageProps: {
             name: string;
             repository: string;
+            humanVerificationSiteKey: string;
             auth: Auth;
+            /** For guests: how many developers are here, rounded down (12,000). */
+            developersCount: number | null;
             hasUnmoderatedCommits: boolean;
+            isLiteMobileApp: boolean;
             sidebarOpen: boolean;
             showsWhoToFollow: boolean;
+            joinedGuilds: JoinedGuild[];
+            guildsEnabled: boolean;
             dimsLanes: boolean;
+            /** The event theme on the page for this reader, if any. */
+            eventTheme: string | null;
+            /** The year a New Year greeting wishes. */
+            eventYear: number;
+            eventThemeChoice: string;
             repliesPerPage: number;
+            clock: SharedClock;
+            /** When the server rendered the page, in milliseconds. */
+            now: number;
             suggestedUsers?: SuggestedUser[];
-            liveFollowing?: LiveFollowingUser[];
+            liveFollowing?: LiveFollowed[];
+            hotTopics?: { id: string; name: string; summary: string | null }[];
             [key: string]: unknown;
         };
     }

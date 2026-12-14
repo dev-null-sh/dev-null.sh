@@ -75,9 +75,14 @@ function DockedChat({ user }: { user: User }) {
 
     const leave = () => updateChatDock({ conversation: null });
 
+    const blocked = () =>
+        router.reload({
+            onSuccess: () => router.reload({ only: ['hotTopics'] }),
+        });
+
     const leaveBlocked = () => {
         leave();
-        router.reload();
+        blocked();
     };
 
     const toggle = () => updateChatDock({ isExpanded: !dock.isExpanded });
@@ -133,14 +138,12 @@ function DockedChat({ user }: { user: User }) {
                 <span className="text-[15px] font-bold">Remotes</span>
                 {unread > 0 && (
                     <span
-                        title={`${unread} unread messages`}
+                        title={`${unread} unread conversations`}
                         className="rounded-sm bg-primary px-2 font-mono text-[11px] leading-5 font-medium text-primary-foreground tabular-nums"
                     >
-                        <span aria-hidden>
-                            {unread > 99 ? '99+' : unread} ahead
-                        </span>
+                        <span aria-hidden>{unread > 99 ? '99+' : unread}</span>
                         <span className="sr-only">
-                            {unread} unread messages
+                            {unread} unread conversations
                         </span>
                     </span>
                 )}
@@ -227,14 +230,14 @@ function DockedChat({ user }: { user: User }) {
                             </span>
                             {unread > 0 && (
                                 <span
-                                    title={`${unread} unread messages`}
+                                    title={`${unread} unread conversations`}
                                     className="rounded-sm bg-primary px-2 font-mono text-[11px] leading-5 font-medium text-primary-foreground tabular-nums"
                                 >
                                     <span aria-hidden>
                                         {unread > 99 ? '99+' : unread}
                                     </span>
                                     <span className="sr-only">
-                                        {unread} unread messages
+                                        {unread} unread conversations
                                     </span>
                                 </span>
                             )}
@@ -248,7 +251,7 @@ function DockedChat({ user }: { user: User }) {
                             <InboxPanel
                                 user={user}
                                 onOpen={open}
-                                onBlocked={() => router.reload()}
+                                onBlocked={blocked}
                                 isCompact
                                 empty={
                                     <p className="px-4 py-10 text-center font-mono text-[13px] text-muted-foreground">
@@ -306,6 +309,7 @@ function DirectDockHeader({
             />
             <Link
                 href={show(partner)}
+                prefetch
                 className="group min-w-0 rounded-md"
                 title={partner.name}
             >
@@ -313,12 +317,12 @@ function DirectDockHeader({
                     {partner.name}
                 </span>
                 <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                    @{partner.username}
+                    @{partner.handle}
                 </span>
             </Link>
             <ConversationActions
                 target={{ kind: 'direct', partner }}
-                title={`@${partner.username}`}
+                title={`@${partner.handle}`}
                 user={user}
                 isArchived={isArchived}
                 onLeave={onBack}

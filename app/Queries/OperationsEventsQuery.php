@@ -137,12 +137,13 @@ final readonly class OperationsEventsQuery
     private function signups(CarbonImmutable $since): Builder
     {
         return DB::table('users')
+            ->leftJoin('profiles', 'profiles.id', '=', 'users.id')
             ->selectRaw(<<<'SQL'
-                'signups' as source, 'signup' as kind, id::text as row_id, created_at as at, 'info' as level,
-                'Signed up' as message, null::text as detail, username as actor, null::text as author, null::text as commit_id
+                'signups' as source, 'signup' as kind, users.id::text as row_id, users.created_at as at, 'info' as level,
+                'Signed up' as message, null::text as detail, profiles.handle as actor, null::text as author, null::text as commit_id
                 SQL)
-            ->whereNotIn('github_id', User::BOT_GITHUB_IDS)
-            ->where('created_at', '>=', $since);
+            ->whereNotIn('users.github_id', User::BOT_GITHUB_IDS)
+            ->where('users.created_at', '>=', $since);
     }
 
     /**
@@ -162,11 +163,11 @@ final readonly class OperationsEventsQuery
     private function reports(CarbonImmutable $since): Builder
     {
         return DB::table('commit_reports')
-            ->join('users', 'users.id', '=', 'commit_reports.reporter_id')
+            ->join('profiles', 'profiles.id', '=', 'commit_reports.reporter_id')
             ->selectRaw(<<<'SQL'
                 'reports' as source, 'report' as kind, commit_reports.id::text as row_id, commit_reports.created_at as at,
                 'warning' as level, 'Commit reported: ' || coalesce(?::jsonb->>commit_reports.reason, commit_reports.reason) as message,
-                null::text as detail, users.username as actor, null::text as author, null::text as commit_id
+                null::text as detail, profiles.handle as actor, null::text as author, null::text as commit_id
                 SQL, [json_encode(CommitReport::REASONS)])
             ->where('commit_reports.created_at', '>=', $since);
     }
@@ -183,33 +184,35 @@ final readonly class OperationsEventsQuery
     }
 
     /**
-     * Rejections leave a verdict behind, sent to the author as their own actor, so the moderator is unknown. Approvals
-     * no longer do, but the ones sent before still show.
+     * Rejections leave a verdict behind, sent to the author as their own actor, so the moderator is unknown, once for
+     * each member of an organization: only the one its poster got shows. Approvals no longer do, but the ones sent before
+     * still show.
      */
     private function verdicts(CarbonImmutable $since): Builder
     {
         return DB::table('notifications')
-            ->join('users as actors', 'actors.id', '=', 'notifications.actor_id')
+            ->join('profiles as actor_profiles', 'actor_profiles.id', '=', 'notifications.actor_id')
             ->leftJoin('commits', 'commits.id', '=', 'notifications.commit_id')
-            ->leftJoin('users as authors', 'authors.id', '=', 'commits.user_id')
+            ->leftJoin('profiles as author_profiles', 'author_profiles.id', '=', 'commits.author_id')
             ->selectRaw(<<<'SQL'
                 'moderation' as source, notifications.type as kind, notifications.id::text as row_id,
                 notifications.created_at as at, 'notice' as level,
                 case when notifications.type = ? then 'Commit approved' else 'Commit rejected' end as message,
-                notifications.reason as detail, actors.username as actor, authors.username as author,
+                notifications.reason as detail, actor_profiles.handle as actor, author_profiles.handle as author,
                 notifications.commit_id::text as commit_id
                 SQL, [NotificationType::Approved->value])
             ->whereIn('notifications.type', [NotificationType::Approved, NotificationType::Rejected])
+            ->where(fn (Builder $query): Builder => $query->whereNull('notifications.organization_id')->orWhereColumn('notifications.recipient_id', 'commits.user_id'))
             ->where('notifications.created_at', '>=', $since);
     }
 
     private function heldCommits(CarbonImmutable $since): Builder
     {
         return DB::table('commits')
-            ->join('users', 'users.id', '=', 'commits.user_id')
+            ->join('profiles', 'profiles.id', '=', 'commits.user_id')
             ->selectRaw(<<<'SQL'
                 'moderation' as source, 'held' as kind, commits.id::text as row_id, commits.created_at as at, 'notice' as level,
-                'Commit held for review' as message, null::text as detail, users.username as actor, null::text as author,
+                'Commit held for review' as message, null::text as detail, profiles.handle as actor, null::text as author,
                 null::text as commit_id
                 SQL)
             ->where('commits.status', CommitStatus::Pending)
@@ -218,16 +221,16 @@ final readonly class OperationsEventsQuery
     }
 
     /**
-     * Bans and timeouts are kept by GitHub account, so the person is only named while they still have an account.
+     * Bans and timeouts are kept by GitHub account, so the person is only named while they still have a profile.
      */
     private function bans(CarbonImmutable $since): Builder
     {
         return DB::table('bans')
-            ->leftJoin('users', 'users.github_id', '=', 'bans.github_id')
+            ->leftJoin('profiles', 'profiles.github_id', '=', 'bans.github_id')
             ->selectRaw(<<<'SQL'
                 'bans' as source, 'ban' as kind, bans.id::text as row_id, bans.created_at as at, 'error' as level,
                 'Account banned' as message, coalesce(?::jsonb->>bans.reason, bans.reason) as detail,
-                users.username as actor, null::text as author, null::text as commit_id
+                profiles.handle as actor, null::text as author, null::text as commit_id
                 SQL, [json_encode(ModerationReason::options())])
             ->where('bans.created_at', '>=', $since);
     }
@@ -235,11 +238,11 @@ final readonly class OperationsEventsQuery
     private function timeouts(CarbonImmutable $since): Builder
     {
         return DB::table('user_timeouts')
-            ->leftJoin('users', 'users.github_id', '=', 'user_timeouts.github_id')
+            ->leftJoin('profiles', 'profiles.github_id', '=', 'user_timeouts.github_id')
             ->selectRaw(<<<'SQL'
                 'timeouts' as source, 'timeout' as kind, user_timeouts.id::text as row_id, user_timeouts.created_at as at,
                 'warning' as level, 'Timed out until ' || to_char(user_timeouts.ends_at, 'YYYY-MM-DD HH24:MI') || ' UTC' as message,
-                coalesce(?::jsonb->>user_timeouts.reason, user_timeouts.reason) as detail, users.username as actor,
+                coalesce(?::jsonb->>user_timeouts.reason, user_timeouts.reason) as detail, profiles.handle as actor,
                 null::text as author, null::text as commit_id
                 SQL, [json_encode(ModerationReason::options())])
             ->where('user_timeouts.created_at', '>=', $since);
@@ -250,7 +253,7 @@ final readonly class OperationsEventsQuery
         return DB::table('features')
             ->selectRaw(<<<'SQL'
                 'features' as source, 'feature' as kind, name as row_id, updated_at as at, 'notice' as level,
-                'Feature ' || name || ' turned ' || case when enabled then 'on' else 'off' end as message, null::text as detail,
+                'Feature ' || name || ' turned ' || case when not enabled then 'off' when admin_only then 'on for admins' else 'on' end as message, null::text as detail,
                 null::text as actor, null::text as author, null::text as commit_id
                 SQL)
             ->where('updated_at', '>=', $since);
