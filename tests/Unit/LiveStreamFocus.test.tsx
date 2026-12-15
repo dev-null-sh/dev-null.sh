@@ -31,6 +31,7 @@ const { GoLiveDialog } =
     await import('../../resources/js/components/go-live-dialog');
 const { ProfileLiveButton } =
     await import('../../resources/js/components/profile-live-button');
+const { restoreFocus } = await import('../../resources/js/lib/focus');
 
 const stream: LiveStream = {
     url: 'https://twitch.tv/ada',
@@ -48,13 +49,21 @@ const user = {
     lane: 1,
 } as const;
 
-/** A stand-in for a DOM element that counts its focus calls. */
+/** A stand-in for a control on the page, shown and enabled, that counts its focus calls. */
 function element(extra: Props = {}) {
     const node = {
         focused: 0,
+        isConnected: true,
+        ownerDocument: { activeElement: null as unknown },
+        tabIndex: 0,
         focus: () => {
             node.focused++;
+            node.ownerDocument.activeElement = node;
         },
+        closest: () => null,
+        hasAttribute: () => false,
+        setAttribute: () => {},
+        addEventListener: () => {},
         ...extra,
     };
 
@@ -70,6 +79,14 @@ function handler(
 
     return callback as (...args: unknown[]) => unknown;
 }
+
+/** A plain click on a link, followed in place. */
+const click = {
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+};
 
 const byTest = (tree: ReactNode, name: string) =>
     find(tree, (props) => props['data-test'] === name);
@@ -93,12 +110,25 @@ function tap(tree: ReactNode): void {
     )({ preventDefault: () => {}, stopPropagation: () => {} });
 }
 
-/** Hangs the wrapped control on the trigger's anchor, as React would on mount. */
-function mountAnchor(tree: ReactNode, control: unknown): void {
-    const anchor = find(tree, (props) => 'onClickCapture' in props)?.props
-        .ref as { current: unknown } | undefined;
-    assert.ok(anchor);
-    anchor.current = { querySelector: () => control };
+/** Hangs the trigger's anchor, wrapping `control`, on its ref as React would on mount, and returns it. */
+function mountAnchor(tree: ReactNode, control: unknown) {
+    const ref = find(tree, (props) => 'onClickCapture' in props)?.props.ref as
+        | { current: unknown }
+        | undefined;
+    assert.ok(ref);
+    const anchor = element({
+        tabIndex: -1,
+        querySelector: () => control,
+        contains: (target: unknown) => target === control,
+    });
+    ref.current = anchor;
+
+    return anchor;
+}
+
+/** Hands focus where the trigger's sheet names, as the sheet does once it has slid out. */
+function handBackFocus(tree: ReactNode): void {
+    restoreFocus(handler(triggerSheet(tree), 'returnFocus')() as HTMLElement[]);
 }
 
 beforeEach(() => {
@@ -125,7 +155,7 @@ test('a sheet moves focus onto itself as it opens, not onto its first control', 
         title: 'Ada is live',
         open: true,
         onOpenChange: () => {},
-        returnFocus: () => null,
+        returnFocus: () => [],
         children: null,
     });
     const content = byTest(tree, 'live-stream-sheet');
@@ -147,13 +177,14 @@ test('a sheet moves focus onto itself as it opens, not onto its first control', 
     assert.equal(sheet.focused, 1);
 });
 
-test('a sheet hands focus to what its caller names when it closes', () => {
+test('a sheet hands focus to the first of what its caller names that is still there to take it', () => {
+    const gone = element({ isConnected: false });
     const slot = element();
     const tree = harness.render(LiveStreamSheet, {
         title: 'Ada is live',
         open: false,
         onOpenChange: () => {},
-        returnFocus: () => slot as unknown as HTMLElement,
+        returnFocus: () => [null, gone, slot] as unknown as HTMLElement[],
         children: null,
     });
     let prevented = false;
@@ -168,6 +199,7 @@ test('a sheet hands focus to what its caller names when it closes', () => {
     });
 
     assert.equal(prevented, true);
+    assert.equal(gone.focused, 0);
     assert.equal(slot.focused, 1);
 });
 
@@ -180,9 +212,11 @@ test('a sheet whose stream ended closes, hands focus back, and stays closed when
     live = null;
     tree = renderTrigger();
     const control = element();
-    mountAnchor(tree, control);
+    const anchor = mountAnchor(tree, control);
     assert.equal(triggerSheet(tree)?.props.open, false);
-    assert.equal(handler(triggerSheet(tree), 'returnFocus')(), control);
+    handBackFocus(tree);
+    assert.equal(control.focused, 1);
+    assert.equal(anchor.focused, 0);
 
     live = stream;
     tree = renderTrigger();
@@ -192,6 +226,27 @@ test('a sheet whose stream ended closes, hands focus back, and stays closed when
 test('a sheet left for the profile hands focus to nothing, and the next close does again', () => {
     let tree = renderTrigger();
     const control = element();
+    const anchor = mountAnchor(tree, control);
+    tap(tree);
+    tree = renderTrigger();
+
+    handler(
+        find(tree, (props) => props.children === 'Open profile'),
+        'onClick',
+    )(click);
+    tree = renderTrigger();
+
+    assert.equal(triggerSheet(tree)?.props.open, false);
+    handBackFocus(tree);
+    assert.equal(control.focused, 0);
+    assert.equal(anchor.focused, 0);
+    handBackFocus(tree);
+    assert.equal(control.focused, 1);
+});
+
+test('a sheet whose profile opened in a new tab hands focus back, as the page stays', () => {
+    let tree = renderTrigger();
+    const control = element();
     mountAnchor(tree, control);
     tap(tree);
     tree = renderTrigger();
@@ -199,12 +254,76 @@ test('a sheet left for the profile hands focus to nothing, and the next close do
     handler(
         find(tree, (props) => props.children === 'Open profile'),
         'onClick',
-    )();
+    )({ ...click, metaKey: true });
     tree = renderTrigger();
 
     assert.equal(triggerSheet(tree)?.props.open, false);
-    assert.equal(handler(triggerSheet(tree), 'returnFocus')(), null);
-    assert.equal(handler(triggerSheet(tree), 'returnFocus')(), control);
+    handBackFocus(tree);
+    assert.equal(control.focused, 1);
+});
+
+test('a sheet whose stream ended hands focus to the wrapper when what replaced the link is no control', () => {
+    let tree = renderTrigger();
+    tap(tree);
+    tree = renderTrigger();
+
+    // The profile picture of someone with no avatar is a bare image, with nothing in it to take focus.
+    live = null;
+    tree = renderTrigger();
+    const attributes: string[] = [];
+    let blurred: (() => void) | undefined;
+    const anchor = mountAnchor(tree, null);
+    Object.assign(anchor, {
+        setAttribute: (name: string) => attributes.push(name),
+        removeAttribute: (name: string) =>
+            attributes.splice(attributes.indexOf(name), 1),
+        addEventListener: (_type: string, listener: () => void) => {
+            blurred = listener;
+        },
+    });
+
+    handBackFocus(tree);
+
+    assert.equal(anchor.focused, 1);
+    assert.deepEqual(attributes, ['tabindex']);
+    blurred?.();
+    assert.deepEqual(attributes, []);
+});
+
+test('the hover card hands focus back to what it is anchored to when it closes holding focus', () => {
+    canHover = true;
+    const control = element();
+    const inside = {};
+    let tree = renderTrigger();
+    const anchor = mountAnchor(tree, control);
+    const close = (focusInCard: boolean, clickedOutside = false) => {
+        const card = byTest(tree, 'live-stream-popover');
+        activeElement = focusInCard ? inside : null;
+        const forget = handler(
+            card,
+            'ref',
+        )({
+            contains: (target: unknown) => target === inside,
+        }) as () => void;
+
+        if (clickedOutside) {
+            handler(card, 'onInteractOutside')({});
+        }
+
+        forget();
+        handler(card, 'onCloseAutoFocus')({ preventDefault: () => {} });
+    };
+
+    // Play pressed, then Escape or the stream ending, with focus in the player.
+    close(true);
+    assert.equal(control.focused, 1);
+
+    // Hovered and left, or closed by a click elsewhere: focus stays where it is.
+    tree = renderTrigger();
+    close(false);
+    close(true, true);
+    assert.equal(control.focused, 1);
+    assert.equal(anchor.focused, 0);
 });
 
 test('caps the hover card to the room on the side it opens', () => {
@@ -278,12 +397,18 @@ test('a sheet closing because its stream ended keeps showing that stream while i
     );
 });
 
-test('the go live dialog hands focus to what its caller names when it closes', () => {
+test('the go live dialog hands focus to the first of what its caller names that is still there', () => {
+    // Hidden, so it takes no focus.
+    const hidden = element({
+        focus: () => {
+            hidden.focused++;
+        },
+    });
     const opener = element();
     const tree = harness.render(GoLiveDialog, {
         open: false,
         onOpenChange: () => {},
-        returnFocus: () => opener as unknown as HTMLElement,
+        returnFocus: () => [hidden, opener] as unknown as HTMLElement[],
     });
     let prevented = false;
 
@@ -297,6 +422,7 @@ test('the go live dialog hands focus to what its caller names when it closes', (
     });
 
     assert.equal(prevented, true);
+    assert.equal(hidden.focused, 1);
     assert.equal(opener.focused, 1);
 });
 
@@ -310,12 +436,12 @@ test('going live from your profile hands focus back to the profile button', () =
     assert.ok(goLive);
     (goLive.props.ref as { current: unknown }).current = button;
 
-    assert.equal(
+    assert.deepEqual(
         handler(
             find(tree, (props) => 'returnFocus' in props),
             'returnFocus',
         )(),
-        button,
+        [button],
     );
 });
 

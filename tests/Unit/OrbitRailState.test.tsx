@@ -108,9 +108,14 @@ const sheet = (tree: ReactNode) =>
 function slot(): Slot {
     const element = {
         focused: 0,
+        isConnected: true,
+        ownerDocument: { activeElement: null as unknown },
+        tabIndex: 0,
         focus: () => {
             element.focused++;
+            element.ownerDocument.activeElement = element;
         },
+        hasAttribute: () => false,
         getBoundingClientRect: () => ({ left: 0, width: 56 }),
         closest: () => null,
     };
@@ -143,6 +148,14 @@ function holdFocusInCard(tree: ReactNode, focused: boolean): void {
 }
 
 const mouse = { pointerType: 'mouse' };
+
+/** A plain click on a link, followed in place. */
+const click = {
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+};
 
 function closeAutoFocus(tree: ReactNode): void {
     handler(
@@ -236,6 +249,100 @@ test('a card closing without focus in it, or by a click outside, leaves focus be
     assert.equal(rings.ada.focused, 0);
 });
 
+test('a card left for a profile hands focus back to no ring', () => {
+    let tree = render();
+    const rings = mountRings(tree);
+    press(tree, 'ada');
+    tree = render();
+
+    const card = openCard(tree)?.props.children as ReactElement<{
+        actions: ReactNode;
+    }>;
+    handler(
+        find(
+            card.props.actions,
+            (props) => props['data-test'] === 'orbit-rail-profile',
+        ),
+        'onClick',
+    )(click);
+    handler(openCard(tree), 'onRemove')(true);
+    tree = render();
+    closeAutoFocus(tree);
+
+    assert.equal(openCard(tree), null);
+    assert.equal(rings.ada.focused, 0);
+
+    // The next card closed with focus in it hands focus back again.
+    press(tree, 'bo');
+    tree = render();
+    people = [people[0], { ...people[1], live: null }];
+    handler(openCard(tree), 'onRemove')(true);
+    tree = render();
+    closeAutoFocus(tree);
+    assert.equal(rings.bo.focused, 1);
+});
+
+test('a card or sheet whose profile opened in a new tab hands focus back to its ring, as the page stays', () => {
+    let tree = render();
+    const rings = mountRings(tree);
+    press(tree, 'ada');
+    tree = render();
+
+    const card = openCard(tree)?.props.children as ReactElement<{
+        actions: ReactNode;
+    }>;
+    handler(
+        find(
+            card.props.actions,
+            (props) => props['data-test'] === 'orbit-rail-profile',
+        ),
+        'onClick',
+    )({ ...click, ctrlKey: true });
+    handler(openCard(tree), 'onRemove')(true);
+    tree = render();
+    closeAutoFocus(tree);
+    assert.equal(rings.ada.focused, 1);
+
+    canHover = false;
+    press(tree, 'bo');
+    tree = render();
+    const sheetCard = sheet(tree)?.props.children as ReactElement<{
+        actions: ReactNode;
+    }>;
+    handler(
+        find(
+            sheetCard.props.actions,
+            (props) => props['data-test'] === 'orbit-rail-profile',
+        ),
+        'onClick',
+    )({ ...click, shiftKey: true });
+    tree = render();
+    assert.equal(sheet(tree)?.props.open, false);
+    assert.deepEqual(handler(sheet(tree), 'returnFocus')(), [rings.bo]);
+});
+
+test('Escape hands focus back to the ring only from a card holding it', () => {
+    let tree = render();
+    const rings = mountRings(tree);
+    const escape = (focusInCard: boolean) => {
+        tree = render();
+        holdFocusInCard(tree, focusInCard);
+        handler(byTest(tree, 'orbit-rail-card'), 'onEscapeKeyDown')({});
+        handler(openCard(tree), 'onRemove')(focusInCard);
+        closeAutoFocus(tree);
+    };
+
+    // Opened by hovering, with focus left elsewhere on the page, such as in the composer.
+    handler(ring(tree, 'ada'), 'onPointerEnter')(mouse);
+    vi.runAllTimers();
+    escape(false);
+    assert.equal(rings.ada.focused, 0);
+
+    press(tree, 'ada');
+    escape(true);
+    assert.equal(rings.ada.focused, 1);
+});
+
 test('a sheet whose stream ended stays closed when that person goes live again', () => {
     canHover = false;
     let tree = render();
@@ -276,7 +383,7 @@ test('a sheet hands focus back to its slot when it closes, as when its stream en
     tree = render();
 
     assert.equal(sheet(tree)?.props.open, false);
-    assert.equal(handler(sheet(tree), 'returnFocus')(), rings.ada);
+    assert.deepEqual(handler(sheet(tree), 'returnFocus')(), [rings.ada]);
 });
 
 test('a sheet left for a profile hands focus to no slot, and the next one closed does again', () => {
@@ -295,17 +402,17 @@ test('a sheet left for a profile hands focus to no slot, and the next one closed
             (props) => props['data-test'] === 'orbit-rail-profile',
         ),
         'onClick',
-    )();
+    )(click);
     tree = render();
 
     assert.equal(sheet(tree)?.props.open, false);
-    assert.equal(handler(sheet(tree), 'returnFocus')(), null);
+    assert.deepEqual(handler(sheet(tree), 'returnFocus')(), []);
 
     press(tree, 'bo');
     tree = render();
     handler(sheet(tree), 'onOpenChange')(false);
     tree = render();
-    assert.equal(handler(sheet(tree), 'returnFocus')(), rings.bo);
+    assert.deepEqual(handler(sheet(tree), 'returnFocus')(), [rings.bo]);
 });
 
 test('the go live dialog hands focus back to the You slot', () => {
@@ -320,7 +427,7 @@ test('the go live dialog hands focus back to the You slot', () => {
         (props) => 'returnFocus' in props && !('title' in props),
     );
     assert.equal(dialog?.props.open, true);
-    assert.equal(handler(dialog, 'returnFocus')(), you);
+    assert.deepEqual(handler(dialog, 'returnFocus')(), [you]);
 });
 
 test('a sheet closing because its stream ended keeps showing that stream while it slides out', () => {

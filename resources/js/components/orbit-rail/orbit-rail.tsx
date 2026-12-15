@@ -1,7 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { Square } from 'lucide-react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { endStream, GoLiveDialog } from '@/components/go-live-dialog';
 import { LiveStreamSheet } from '@/components/live-stream-card';
@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { useHoverIntent } from '@/hooks/use-hover-intent';
 import { useListedLiveStreams, useLiveStream } from '@/hooks/use-live-stream';
 import { useMountAnimations } from '@/hooks/use-mount-animations';
+import { restoreFocus } from '@/lib/focus';
+import { isModifiedClick } from '@/lib/keyboard';
 import type { CardPlacement } from '@/lib/orbit-rail';
 import { cardPlacement, nextIndex } from '@/lib/orbit-rail';
 import { laneColor } from '@/lib/utils';
@@ -87,12 +89,15 @@ function Rail({
     const slots = useRef(new Map<string, HTMLButtonElement>());
     const hovered = useRef<string | null>(null);
     const content = useRef<HTMLDivElement>(null);
-    const restoreFocus = useRef<HTMLElement | null>(null);
+    const escapeFocus = useRef<HTMLElement | null>(null);
     // The slot of a card that took keyboard focus away with it, and whether a click or focus outside closed it.
     const focusReturn = useRef<HTMLElement | null>(null);
     const interactedOutside = useRef(false);
     const [card, setCard] = useState<OpenCard | null>(null);
-    // `leftForProfile`: it closed to open a profile, which takes focus with the page, so focus goes back to no slot.
+    // A card closed to open a profile in place, which replaces the page, hands focus back to no slot; one opened in a new
+    // tab leaves the page as it was.
+    const [cardLeftForProfile, setCardLeftForProfile] = useState(false);
+    // `leftForProfile`: it closed to open a profile in place, which replaces the page, so focus goes back to no slot.
     const [sheet, setSheet] = useState<{
         id: string;
         open: boolean;
@@ -129,6 +134,10 @@ function Rail({
         (isGoingLive ? you : null);
 
     const close = () => setCard(null);
+    const leaveCardForProfile = (event: MouseEvent) => {
+        setCardLeftForProfile(!isModifiedClick(event));
+        close();
+    };
 
     const open = (
         id: string,
@@ -315,17 +324,21 @@ function Rail({
     }
 
     const shownSheetStream = sheetStream ?? lastSheetStream;
-    const leaveSheetForProfile = () =>
+    const leaveSheetForProfile = (event: MouseEvent) =>
         setSheet(
             (current) =>
-                current && { ...current, open: false, leftForProfile: true },
+                current && {
+                    ...current,
+                    open: false,
+                    leftForProfile: !isModifiedClick(event),
+                },
         );
     const lane = laneColor(openPerson ? openPerson.user.lane : me.lane);
 
     const cardFor = (
         id: string,
         stream: LiveStream,
-        onNavigate: () => void,
+        onNavigate: (event: MouseEvent) => void,
         onPlayingChange?: (playing: boolean) => void,
     ) => {
         const person = personOf(id);
@@ -429,20 +442,32 @@ function Rail({
                         onOpenAutoFocus={(event) => event.preventDefault()}
                         onCloseAutoFocus={(event) => {
                             event.preventDefault();
-                            // Escape returns focus to the slot, and so does a card closing with focus in it, such as when its
-                            // stream ends, unless a click or focus outside closed it and so already put focus elsewhere.
-                            (
-                                restoreFocus.current ??
-                                (interactedOutside.current
-                                    ? null
-                                    : focusReturn.current)
-                            )?.focus();
-                            restoreFocus.current = null;
+                            // Escape from a card holding focus returns it to the slot, and so does a card closing with focus in
+                            // it, such as when its stream ends, unless a click or focus outside closed it and so already put
+                            // focus elsewhere.
+                            restoreFocus(
+                                cardLeftForProfile
+                                    ? []
+                                    : [
+                                          escapeFocus.current ??
+                                              (interactedOutside.current
+                                                  ? null
+                                                  : focusReturn.current),
+                                      ],
+                            );
+                            escapeFocus.current = null;
                             focusReturn.current = null;
                             interactedOutside.current = false;
+                            setCardLeftForProfile(false);
                         }}
                         onEscapeKeyDown={() => {
-                            restoreFocus.current = card?.anchor ?? null;
+                            // Radix hears Escape anywhere on the page, so one pressed with focus elsewhere, as in the
+                            // composer under a hovered card, leaves it there.
+                            escapeFocus.current = content.current?.contains(
+                                document.activeElement,
+                            )
+                                ? (card?.anchor ?? null)
+                                : null;
                         }}
                         onInteractOutside={(event) => {
                             // A ring takes the card over on its own click, so pressing one must not close it first.
@@ -477,7 +502,7 @@ function Rail({
                                 {cardFor(
                                     card.id,
                                     cardStream,
-                                    close,
+                                    leaveCardForProfile,
                                     (playing) =>
                                         setCard(
                                             (current) =>
@@ -511,8 +536,8 @@ function Rail({
                 // Escape, a tap outside or the stream ending hand focus back to the slot, which stays in place.
                 returnFocus={() =>
                     sheet && !sheet.leftForProfile
-                        ? slots.current.get(sheet.id)
-                        : null
+                        ? [slots.current.get(sheet.id)]
+                        : []
                 }
             >
                 {sheet &&
@@ -523,7 +548,7 @@ function Rail({
             <GoLiveDialog
                 open={isGoingLive}
                 onOpenChange={setIsGoingLive}
-                returnFocus={() => slots.current.get(you)}
+                returnFocus={() => [slots.current.get(you)]}
             />
         </section>
     );

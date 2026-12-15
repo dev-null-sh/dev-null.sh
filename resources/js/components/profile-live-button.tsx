@@ -60,7 +60,7 @@ export function ProfileLiveButton({
             <GoLiveDialog
                 open={isGoingLive}
                 onOpenChange={setIsGoingLive}
-                returnFocus={() => button.current}
+                returnFocus={() => [button.current]}
             />
         </>
     );
