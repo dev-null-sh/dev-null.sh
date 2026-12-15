@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
 import { useMountAnimations } from '@/hooks/use-mount-animations';
 
 const focusable =
@@ -8,17 +8,21 @@ const focusable =
 /**
  * The open card's chrome under the rail: a lane line dropping from the ring into a node on the card's top edge, and
  * the card blooming out of that point. Keyed by whose card it is, so every swap blooms again and starts with a fresh
- * player. A new `focusRequest` moves focus into the card, as a click or Enter on the slot does.
+ * player. A new `focusRequest` moves focus into the card, as a click or Enter on the slot does. `onRemove` hears, as the
+ * card leaves, whether it took keyboard focus with it. Its content scrolls inside once it is taller than the card, with
+ * the preview's actions held at the bottom over its padding, so they stay in reach.
  */
 export function OrbitRailCard({
     lane,
     originX,
     focusRequest,
+    onRemove,
     children,
 }: {
     lane: string;
     originX: number;
     focusRequest: number | null;
+    onRemove: (heldFocus: boolean) => void;
     children: ReactNode;
 }) {
     const card = useRef<HTMLDivElement>(null);
@@ -65,6 +69,16 @@ export function OrbitRailCard({
         (element?.querySelector<HTMLElement>(focusable) ?? element)?.focus();
     }, [focusRequest]);
 
+    const removed = useEffectEvent(onRemove);
+
+    // A layout cleanup runs before the card's nodes leave the page, while the focused control is still in it.
+    useLayoutEffect(() => {
+        const element = card.current;
+
+        return () =>
+            removed(element?.contains(document.activeElement) ?? false);
+    }, []);
+
     return (
         <>
             <span
@@ -91,7 +105,7 @@ export function OrbitRailCard({
             <div
                 ref={card}
                 tabIndex={-1}
-                className="relative overflow-hidden rounded-lg border bg-popover p-3 text-popover-foreground shadow-[0_12px_32px_rgb(18_20_23/0.14),0_2px_6px_rgb(18_20_23/0.08)] outline-none dark:shadow-[0_12px_32px_rgb(0_0_0/0.45),0_2px_6px_rgb(0_0_0/0.3)]"
+                className="relative min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg border bg-popover p-3 text-popover-foreground shadow-[0_12px_32px_rgb(18_20_23/0.14),0_2px_6px_rgb(18_20_23/0.08)] outline-none dark:shadow-[0_12px_32px_rgb(0_0_0/0.45),0_2px_6px_rgb(0_0_0/0.3)] [&_[data-live-preview-actions]]:sticky [&_[data-live-preview-actions]]:-bottom-3 [&_[data-live-preview-actions]]:-mt-2.5 [&_[data-live-preview-actions]]:-mb-3 [&_[data-live-preview-actions]]:bg-popover [&_[data-live-preview-actions]]:pt-2.5 [&_[data-live-preview-actions]]:pb-3"
             >
                 {children}
             </div>

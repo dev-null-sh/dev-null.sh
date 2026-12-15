@@ -7,12 +7,16 @@ use App\Actions\DeleteCommit;
 use App\Actions\DeleteCommitContent;
 use App\Actions\UpdateCommitHotScores;
 use App\Dto\ThreadEngagement;
+use App\Enums\UserUpdate;
+use App\Events\UsersUpdated;
 use App\Jobs\EraseDeletedCommit;
 use App\Models\Commit;
 use App\Models\CommitImage;
 use App\Models\CommitReport;
 use App\Models\Notification;
+use App\Models\User;
 use App\Services\TheAlgorithm;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
@@ -167,3 +171,21 @@ it('removes the notifications of a deleted commit and those about its replies an
         ->and($replied->fresh())->toBeNull()
         ->and($quoted->fresh())->toBeNull();
 });
+
+it('has the followers of a live author read the latest commit on their rail again', function (bool $isLive, bool $isApproved, bool $isTold): void {
+    Event::fake([UsersUpdated::class]);
+    $author = $isLive ? User::factory()->live()->create() : User::factory()->create();
+    $followers = User::factory()->count(2)->create()->each(fn (User $follower) => $follower->following()->attach($author));
+    $commit = $isApproved ? Commit::factory()->for($author)->create() : Commit::factory()->for($author)->pending()->create();
+
+    resolve(DeleteCommit::class)->handle($commit);
+
+    $told = Event::dispatched(UsersUpdated::class, fn (UsersUpdated $event): bool => $event->update === UserUpdate::Live)
+        ->flatMap(fn (array $event): array => $event[0]->userIds)->all();
+
+    expect($told)->toEqualCanonicalizing($isTold ? $followers->modelKeys() : []);
+})->with([
+    'live and approved' => [true, true, true],
+    'not live' => [false, true, false],
+    'live but never approved' => [true, false, false],
+]);

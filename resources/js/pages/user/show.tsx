@@ -250,8 +250,8 @@ export default function Show({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 aria-label={`Watch ${user.name} live on ${platformName(stream.platform)}`}
-                                // The live ring takes the space the lane ring's offset leaves around a still avatar.
-                                className="relative -m-1.5 flex rounded-full p-1.5 [--live-ring-width:calc(2px/var(--profile-avatar-scale,1))]"
+                                // The padding, like the stroke, grows as the avatar shrinks, so the gap stays 2px at any scale.
+                                className="relative -m-[calc(4px/var(--profile-avatar-scale,1))] flex rounded-full p-[calc(4px/var(--profile-avatar-scale,1))] [--live-ring-width:calc(2px/var(--profile-avatar-scale,1))]"
                                 data-test="profile-live-avatar"
                             >
                                 <UserAvatar

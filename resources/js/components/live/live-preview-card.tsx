@@ -155,7 +155,11 @@ export function LivePreviewCard({
 
                     {stream.ends_at && <LiveUntil endsAt={stream.ends_at} />}
 
-                    <div className="flex flex-wrap gap-2">
+                    {/* Marked so a scrolling container can keep the actions in view, as the Orbit Rail card does. */}
+                    <div
+                        className="flex flex-wrap gap-2"
+                        data-live-preview-actions
+                    >
                         <WatchStreamButton stream={stream} />
                         {actions}
                     </div>

@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, test, vi } from 'vite-plus/test';
 import { useListedLiveStreams } from '../../resources/js/hooks/use-live-stream';
+import { watchLiveStream } from '../../resources/js/lib/live-streams';
 import { connectRealtime } from '../../resources/js/lib/realtime';
 import type { LiveStream } from '../../resources/js/types';
 import { fakeConnection } from './FakeRealtime';
@@ -144,6 +145,74 @@ test('a rail adds whoever goes live at its end, and keeps an ended stream in pla
         listed.map(({ id }) => id),
         ['ana', 'theo'],
     );
+
+    act(() => root.unmount());
+});
+
+test('a rail holds at most 24, keeping those it shows when someone new displaces the last of them', () => {
+    const root = createRoot(container());
+    const people = Array.from({ length: 24 }, (_, index) => ({
+        id: `full-${index}`,
+        live: stream(`https://twitch.tv/full-${index}`),
+    }));
+    const bea = { id: 'full-bea', live: stream('https://twitch.tv/full-bea') };
+    const cai = { id: 'full-cai', live: stream('https://twitch.tv/full-cai') };
+    const render = (shown: Person[]) =>
+        act(() =>
+            root.render(<List people={shown} url="/log/full" addsJoining />),
+        );
+
+    render(people.slice(0, 23));
+    render([...people.slice(0, 23), bea, cai]);
+    assert.deepEqual(
+        listed.map(({ id }) => id),
+        [...people.slice(0, 23).map(({ id }) => id), 'full-bea'],
+    );
+
+    // The server's 24 now end with Cai, who displaced whoever was last: the rail is full, so Cai waits.
+    render([...people.slice(0, 23), cai]);
+    assert.equal(listed.length, 24);
+    assert.equal(listed.at(-1)?.id, 'full-bea');
+
+    act(() => root.unmount());
+});
+
+test('a rail adds someone the prop reads as live though this tab last heard them offline', async () => {
+    const root = createRoot(container());
+    const live: Record<string, LiveStream | null> = {};
+    vi.stubGlobal('fetch', async (input: string) => {
+        const ids = new URL(input, 'http://localhost').searchParams.getAll(
+            'ids[]',
+        );
+
+        return Response.json({
+            streams: Object.fromEntries(
+                ids.map((id) => [id, live[id] ?? null]),
+            ),
+        });
+    });
+    const dia = { id: 'dia', live: stream('https://twitch.tv/dia') };
+    const eli = { id: 'eli', live: stream('https://twitch.tv/eli') };
+
+    // Eli's preview opened while Eli was offline, and closed again.
+    const stop = watchLiveStream('eli');
+    act(() => fake.joined.get('profiles.eli')?.join());
+    await act(() => vi.advanceTimersByTimeAsync(60));
+    stop();
+
+    act(() =>
+        root.render(<List people={[dia]} url="/log/fresh" addsJoining />),
+    );
+    live.eli = eli.live;
+    act(() =>
+        root.render(<List people={[dia, eli]} url="/log/fresh" addsJoining />),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(60));
+
+    assert.deepEqual(listed, [
+        { id: 'dia', live: 'https://twitch.tv/dia' },
+        { id: 'eli', live: 'https://twitch.tv/eli' },
+    ]);
 
     act(() => root.unmount());
 });

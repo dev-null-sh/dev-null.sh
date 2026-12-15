@@ -86,7 +86,11 @@ function Rail({
     const scroller = useRef<HTMLDivElement>(null);
     const slots = useRef(new Map<string, HTMLButtonElement>());
     const hovered = useRef<string | null>(null);
+    const content = useRef<HTMLDivElement>(null);
     const restoreFocus = useRef<HTMLElement | null>(null);
+    // The slot of a card that took keyboard focus away with it, and whether a click or focus outside closed it.
+    const focusReturn = useRef<HTMLElement | null>(null);
+    const interactedOutside = useRef(false);
     const [card, setCard] = useState<OpenCard | null>(null);
     const [sheet, setSheet] = useState<{ id: string; open: boolean } | null>(
         null,
@@ -102,6 +106,11 @@ function Rail({
     // Whoever's card was open stopped streaming.
     if (card !== null && streamOf(card.id) === null) {
         setCard(null);
+    }
+
+    // Whoever's sheet was open stopped streaming, so a stream they start later waits for another tap.
+    if (sheet?.open && streamOf(sheet.id) === null) {
+        setSheet({ ...sheet, open: false });
     }
 
     const cardStream = card && streamOf(card.id);
@@ -163,12 +172,17 @@ function Rail({
                 return;
             }
 
-            // Once a card is open, the next ring takes it over at once, unless a stream is playing in it.
+            // Once a card is open, the next ring takes it over at once, unless a stream is playing in it. Keyboard focus in
+            // the card moves into the next one, so it never drops to the page; a card only hovered leaves focus be.
             if (card !== null && card.id !== id && !card.playing) {
                 open(id, {
                     pinned: card.pinned,
                     playing: false,
-                    focusRequest: null,
+                    focusRequest: content.current?.contains(
+                        document.activeElement,
+                    )
+                        ? (card.focusRequest ?? 0) + 1
+                        : null,
                 });
             }
 
@@ -384,6 +398,7 @@ function Rail({
                 )}
                 <PopoverPrimitive.Portal>
                     <PopoverPrimitive.Content
+                        ref={content}
                         side="bottom"
                         align="start"
                         sideOffset={10}
@@ -398,8 +413,17 @@ function Rail({
                         onOpenAutoFocus={(event) => event.preventDefault()}
                         onCloseAutoFocus={(event) => {
                             event.preventDefault();
-                            restoreFocus.current?.focus();
+                            // Escape returns focus to the slot, and so does a card closing with focus in it, such as when its
+                            // stream ends, unless a click or focus outside closed it and so already put focus elsewhere.
+                            (
+                                restoreFocus.current ??
+                                (interactedOutside.current
+                                    ? null
+                                    : focusReturn.current)
+                            )?.focus();
                             restoreFocus.current = null;
+                            focusReturn.current = null;
+                            interactedOutside.current = false;
                         }}
                         onEscapeKeyDown={() => {
                             restoreFocus.current = card?.anchor ?? null;
@@ -411,11 +435,14 @@ function Rail({
                                 scroller.current?.contains(event.target)
                             ) {
                                 event.preventDefault();
+                            } else {
+                                interactedOutside.current = true;
                             }
                         }}
                         onPointerEnter={hover.onPointerEnter}
                         onPointerLeave={hover.onPointerLeave}
-                        className="relative z-40 pt-3.5 outline-none"
+                        // Capped to the room below the rail; the card scrolls inside, under the stem and node above it.
+                        className="relative z-40 flex max-h-(--radix-popover-content-available-height) flex-col pt-3.5 outline-none"
                         style={{ width: card?.placement.width }}
                         data-test="orbit-rail-card"
                     >
@@ -425,6 +452,11 @@ function Rail({
                                 lane={lane}
                                 originX={card.placement.originX}
                                 focusRequest={card.focusRequest}
+                                onRemove={(heldFocus) => {
+                                    focusReturn.current = heldFocus
+                                        ? card.anchor
+                                        : null;
+                                }}
                             >
                                 {cardFor(
                                     card.id,

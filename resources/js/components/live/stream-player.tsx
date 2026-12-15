@@ -1,5 +1,5 @@
 import { ArrowUpRight, ImageOff, Play } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { EmbedFrame } from '@/components/link-embed';
 import { LiveBadge } from '@/components/live-badge';
 import { Button } from '@/components/ui/button';
@@ -74,6 +74,20 @@ export function usePlayingStream(
     onPlayingChange?: (isPlaying: boolean) => void,
 ): [boolean, (isPlaying: boolean) => void] {
     const [playingUrl, setPlayingUrl] = useState<string | null>(null);
+    const [urlChangeStops, setUrlChangeStops] = useState(0);
+    const reportUrlChangeStop = useEffectEvent(() => onPlayingChange?.(false));
+
+    // A card kept mounted across a new URL stops playing, and says so, or whoever pinned it for playback stays pinned.
+    if (playingUrl !== null && playingUrl !== stream.url) {
+        setPlayingUrl(null);
+        setUrlChangeStops(urlChangeStops + 1);
+    }
+
+    useEffect(() => {
+        if (urlChangeStops > 0) {
+            reportUrlChangeStop();
+        }
+    }, [urlChangeStops]);
 
     return [
         playingUrl === stream.url,
