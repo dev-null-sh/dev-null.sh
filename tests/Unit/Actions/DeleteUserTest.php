@@ -14,6 +14,7 @@ use App\Contracts\Services\TranslationProvider;
 use App\Dto\ThreadEngagement;
 use App\Enums\OrganizationRole;
 use App\Enums\UserUpdate;
+use App\Events\ProfilesUpdated;
 use App\Events\UsersUpdated;
 use App\Exceptions\GuildModeratorRemoved;
 use App\Models\Commit;
@@ -563,3 +564,13 @@ it('erases guild reports but retains only the identity restriction against recla
     expect(fn () => resolve(CreateGuild::class)->handle($returning, 'jobs', 'Jobs', 'Hiring.', '💼', null))
         ->toThrow(GuildModeratorRemoved::class);
 });
+
+it("ends their stream wherever it still shows, as on their followers' Orbit Rails", function (bool $isLive): void {
+    $user = $isLive ? User::factory()->live()->create() : User::factory()->create();
+    Event::fake([ProfilesUpdated::class]);
+
+    resolve(DeleteUser::class)->handle($user);
+
+    expect(Event::dispatched(ProfilesUpdated::class, fn (ProfilesUpdated $event): bool => $event->changesLive && $event->profileIds === [$user->id]))
+        ->toHaveCount($isLive ? 1 : 0);
+})->with(['live' => true, 'offline' => false]);

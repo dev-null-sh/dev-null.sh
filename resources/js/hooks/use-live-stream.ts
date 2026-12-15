@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useNow } from '@/hooks/use-now';
 import {
@@ -35,8 +36,14 @@ export function useLiveStream(
     return id === undefined ? null : currentLiveStream(id, user?.live, now);
 }
 
-/** The most a rail lists, as many as the server reads into `liveFollowing`: joins never take it past them. */
+/**
+ * The most a list shows, as many as the server reads into `liveFollowing` ending soonest: the people a rail keeps come
+ * after them, and joins never take it past them.
+ */
 const railLimit = 24;
+
+/** Who a rail keeps, sent along when it reads `liveFollowing` again, so they are read again too however many joined. */
+export const keptLiveHeader = 'X-Live-Following-Kept';
 
 /**
  * The people a live list shows: those live when the page opened, for as long as it stays open, so nobody leaving
@@ -68,7 +75,7 @@ export function useListedLiveStreams<
     const shown =
         listed?.url === pageUrl
             ? [...listed.users, ...joining]
-            : users.filter(isLive);
+            : users.filter(isLive).slice(0, railLimit);
 
     if (listed?.url !== pageUrl || joining.length > 0) {
         setListed({ url: pageUrl, users: shown });
@@ -84,6 +91,23 @@ export function useListedLiveStreams<
               )
             : [];
     const ids = [...shown, ...asked].map((user) => user.id).join(' ');
+    // Someone who goes live ending sooner can take a kept person's place among the server's 24, and the rail would
+    // then show what it last read of them, a deleted latest commit included, so it asks for them by name.
+    const kept =
+        addsJoining && listed?.url === pageUrl
+            ? listed.users.map((user) => user.id).join(',')
+            : '';
+    useEffect(
+        () =>
+            kept === ''
+                ? undefined
+                : router.on('before', ({ detail: { visit } }) => {
+                      if (visit.only.includes('liveFollowing')) {
+                          visit.headers[keptLiveHeader] = kept;
+                      }
+                  }),
+        [kept],
+    );
     useEffect(() => {
         const stops =
             ids === '' ? [] : ids.split(' ').map((id) => watchLiveStream(id));

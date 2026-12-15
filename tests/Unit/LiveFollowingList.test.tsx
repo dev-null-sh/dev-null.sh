@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, test, vi } from 'vite-plus/test';
-import { useListedLiveStreams } from '../../resources/js/hooks/use-live-stream';
+import {
+    keptLiveHeader,
+    useListedLiveStreams,
+} from '../../resources/js/hooks/use-live-stream';
 import { watchLiveStream } from '../../resources/js/lib/live-streams';
 import { connectRealtime } from '../../resources/js/lib/realtime';
 import type { LiveStream } from '../../resources/js/types';
@@ -66,6 +69,8 @@ function List({
 }
 
 beforeEach(() => {
+    // Inertia's router hears its visits on the document.
+    vi.stubGlobal('document', new EventTarget());
     vi.useFakeTimers();
     vi.stubGlobal('fetch', async () =>
         Response.json({ streams: { ines: null } }),
@@ -213,6 +218,63 @@ test('a rail adds someone the prop reads as live though this tab last heard them
         { id: 'dia', live: 'https://twitch.tv/dia' },
         { id: 'eli', live: 'https://twitch.tv/eli' },
     ]);
+
+    act(() => root.unmount());
+});
+
+test('a rail names everyone it keeps when it reads who is live again, so their latest commits are read again too', () => {
+    const root = createRoot(container());
+    const people = Array.from({ length: 2 }, (_, index) => ({
+        id: `kept-${index}`,
+        live: stream(`https://twitch.tv/kept-${index}`),
+    }));
+    const reading = (only: string[]) => {
+        const visit = { only, headers: {} as Record<string, string> };
+        document.dispatchEvent(
+            new CustomEvent('inertia:before', { detail: { visit } }),
+        );
+
+        return visit.headers[keptLiveHeader];
+    };
+    const render = (shown: Person[], addsJoining = true) =>
+        act(() =>
+            root.render(
+                <List
+                    people={shown}
+                    url="/log/kept"
+                    addsJoining={addsJoining}
+                />,
+            ),
+        );
+
+    render(people);
+    // The server reads someone new ending sooner in Kept 1's place: the rail still keeps and names Kept 1.
+    render([people[0]]);
+    assert.equal(reading(['liveFollowing']), 'kept-0,kept-1');
+    assert.equal(reading(['commits']), undefined);
+
+    // A list that never adds anyone names nobody: it reads whoever the server sends.
+    render(people, false);
+    assert.equal(reading(['liveFollowing']), undefined);
+
+    act(() => root.unmount());
+    assert.equal(reading(['liveFollowing']), undefined);
+});
+
+test('a list opens with at most 24, though the read it is handed carries those another page kept after them', () => {
+    const root = createRoot(container());
+    const people = Array.from({ length: 25 }, (_, index) => ({
+        id: `handed-${index}`,
+        live: stream(`https://twitch.tv/handed-${index}`),
+    }));
+
+    act(() =>
+        root.render(<List people={people} url="/log/handed" addsJoining />),
+    );
+    assert.deepEqual(
+        listed.map(({ id }) => id),
+        people.slice(0, 24).map(({ id }) => id),
+    );
 
     act(() => root.unmount());
 });

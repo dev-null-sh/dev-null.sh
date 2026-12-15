@@ -13,9 +13,11 @@ use App\Jobs\EraseDeletedCommit;
 use App\Models\Commit;
 use App\Models\CommitImage;
 use App\Models\CommitReport;
+use App\Models\Guild;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\TheAlgorithm;
+use Database\Factories\CommitFactory;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -172,11 +174,11 @@ it('removes the notifications of a deleted commit and those about its replies an
         ->and($quoted->fresh())->toBeNull();
 });
 
-it('has the followers of a live author read the latest commit on their rail again', function (bool $isLive, bool $isApproved, bool $isTold): void {
+it('has the followers of a live author read the latest commit on their rail again', function (bool $isLive, Closure $state, bool $isTold): void {
     Event::fake([UsersUpdated::class]);
     $author = $isLive ? User::factory()->live()->create() : User::factory()->create();
     $followers = User::factory()->count(2)->create()->each(fn (User $follower) => $follower->following()->attach($author));
-    $commit = $isApproved ? Commit::factory()->for($author)->create() : Commit::factory()->for($author)->pending()->create();
+    $commit = $state(Commit::factory()->for($author))->create();
 
     resolve(DeleteCommit::class)->handle($commit);
 
@@ -185,7 +187,9 @@ it('has the followers of a live author read the latest commit on their rail agai
 
     expect($told)->toEqualCanonicalizing($isTold ? $followers->modelKeys() : []);
 })->with([
-    'live and approved' => [true, true, true],
-    'not live' => [false, true, false],
-    'live but never approved' => [true, false, false],
+    'live and approved' => [true, fn (CommitFactory $commit): CommitFactory => $commit, true],
+    'not live' => [false, fn (CommitFactory $commit): CommitFactory => $commit, false],
+    'live but never approved' => [true, fn (CommitFactory $commit): CommitFactory => $commit->pending(), false],
+    'a reply, which the rail never shows' => [true, fn (CommitFactory $commit): CommitFactory => $commit->for(Commit::factory(), 'parent'), false],
+    'on a guild board, which the rail never shows' => [true, fn (CommitFactory $commit): CommitFactory => $commit->for(Guild::factory()), false],
 ]);

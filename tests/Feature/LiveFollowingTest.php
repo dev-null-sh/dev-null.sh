@@ -15,9 +15,10 @@ use Illuminate\Testing\TestResponse;
 /**
  * A partial reload of the log, as the page does when the user's channel says someone followed went live or stopped.
  */
-function reloadLog(User $viewer, string $props = 'liveFollowing'): TestResponse
+function reloadLog(User $viewer, string $props = 'liveFollowing', ?string $kept = null): TestResponse
 {
     return test()->actingAs($viewer)->withHeaders([
+        ...($kept === null ? [] : ['X-Live-Following-Kept' => $kept]),
         'X-Inertia' => 'true',
         'X-Inertia-Version' => (string) resolve(HandleInertiaRequests::class)->version(request()),
         'X-Inertia-Partial-Component' => 'log/show',
@@ -171,4 +172,25 @@ it('shares live people on full page loads, but not with guests', function (): vo
 
     $this->actingAs($viewer)->get(route('log.show', Log::Latest))
         ->assertInertia(fn ($page) => $page->where('liveFollowing.0.id', $live->id));
+});
+
+it('reads again the people a rail keeps after the 24 ending soonest, though those now end sooner', function (): void {
+    $viewer = User::factory()->create();
+    $kept = User::factory()->live(until: now()->addHours(5))->create();
+    $unfollowed = User::factory()->live(until: now()->addHours(5))->create();
+    $sooner = User::factory()->live(until: now()->addHour())->count(24)->create()->sortBy('id')->values();
+    $viewer->following()->attach([$kept->id, ...$sooner->modelKeys()]);
+    $commit = Commit::factory()->for($kept)->create();
+
+    reloadLog($viewer)->assertOk()
+        ->assertJsonPath('props.liveFollowing.*.id', $sooner->modelKeys());
+
+    reloadLog($viewer, kept: implode(',', [mb_strtoupper($kept->id), $unfollowed->id, $sooner[0]->id, 'not-an-id']))->assertOk()
+        ->assertJsonPath('props.liveFollowing.*.id', [...$sooner->modelKeys(), $kept->id])
+        ->assertJsonPath('props.liveFollowing.24.latest_commit.id', $commit->id);
+
+    $this->flushHeaders();
+
+    reloadLog($viewer)->assertOk()
+        ->assertJsonPath('props.liveFollowing.*.id', $sooner->modelKeys());
 });

@@ -32,6 +32,7 @@ use Closure;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\LiveProp;
 use Inertia\Middleware;
@@ -111,9 +112,11 @@ final class HandleInertiaRequests extends Middleware
         // Kept across pages until the first stream it lists runs out at most, so a stream extended meanwhile is read again.
         // Everyone the Orbit Rail has room for, each with their latest commit to say what they are up to.
         $liveFollowing = $user instanceof User && $hasAside
-            ? Inertia::once(function () use (&$liveFollowing, $user): array {
+            ? Inertia::once(function () use (&$liveFollowing, $user, $request): array {
                 $query = resolve(LiveFollowingQuery::class);
-                $following = $query->get($user, limit: 24);
+                // The rail reading the prop again names who it keeps showing, so they are read again whoever now ends sooner.
+                $kept = array_slice(array_values(array_filter(explode(',', mb_strtolower((string) $request->header('X-Live-Following-Kept'))), Str::isUuid(...))), 0, 24);
+                $following = $query->get($user, limit: 24, kept: $kept);
                 $liveFollowing?->until($following->reduce(
                     fn (CarbonInterface $until, User $followed): CarbonInterface => $followed->live_ends_at?->min($until) ?? $until,
                     now()->addMinute(),

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
-use App\Dto\LiveStream;
 use App\Enums\CommitStatus;
 use App\Enums\CommitUpdate;
 use App\Enums\NotificationType;
@@ -16,8 +15,8 @@ use App\Jobs\EraseDeletedCommit;
 use App\Models\Commit;
 use App\Models\Headline;
 use App\Models\Notification;
-use App\Models\User;
 use App\Queries\AdminsQuery;
+use App\Queries\LiveFollowingQuery;
 use App\Services\CommitTranslations;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -25,7 +24,7 @@ use Illuminate\Support\Facades\DB;
 
 final readonly class DeleteCommit
 {
-    public function __construct(private UpdateCommitHotScores $updateCommitHotScores, private AdminsQuery $admins)
+    public function __construct(private UpdateCommitHotScores $updateCommitHotScores, private AdminsQuery $admins, private LiveFollowingQuery $liveFollowing)
     {
         //
     }
@@ -72,10 +71,8 @@ final readonly class DeleteCommit
             event(new ProfilesUpdated([$commit->author_id]));
 
             // The Orbit Rail shows each live author's latest commit to their followers, so it is read again for them.
-            $author = $commit->status === CommitStatus::Approved ? User::query()->find($commit->author_id) : null;
-
-            if ($author instanceof User && $author->liveStream() instanceof LiveStream) {
-                event(new UsersUpdated($author->followers()->pluck('users.id'), UserUpdate::Live));
+            if ($commit->status === CommitStatus::Approved) {
+                event(new UsersUpdated($this->liveFollowing->followersShowing([$commit]), UserUpdate::Live));
             }
 
             dispatch(new EraseDeletedCommit($commit))

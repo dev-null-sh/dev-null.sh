@@ -11,11 +11,12 @@ use App\Events\CommitsUpdated;
 use App\Events\ProfilesUpdated;
 use App\Events\UsersUpdated;
 use App\Models\Commit;
+use App\Queries\LiveFollowingQuery;
 use Illuminate\Support\Facades\DB;
 
 final readonly class CreateCommitRestoration
 {
-    public function __construct(private UpdateCommitHotScores $updateCommitHotScores)
+    public function __construct(private UpdateCommitHotScores $updateCommitHotScores, private LiveFollowingQuery $liveFollowing)
     {
         //
     }
@@ -31,6 +32,8 @@ final readonly class CreateCommitRestoration
 
                 if ($commit->status === CommitStatus::Approved) {
                     event(new CommitsUpdated([$commit], CommitUpdate::Visibility));
+                    // The Orbit Rail shows each live author's latest commit to their followers, so it is read again for them.
+                    event(new UsersUpdated($this->liveFollowing->followersShowing([$commit]), UserUpdate::Live));
                 }
 
                 // The author's other devices show it too, the queue of scheduled commits included.
