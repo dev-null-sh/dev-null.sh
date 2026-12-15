@@ -1,5 +1,5 @@
 import { Head, usePage, usePoll } from '@inertiajs/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppAside } from '@/components/app-aside';
 import {
     AppNav,
@@ -63,7 +63,15 @@ export default function AppLayout({ children }: AppLayoutProps) {
     );
     const [isGoingLive, setIsGoingLive] = useState(false);
     const showShortcuts = useCallback(() => setIsShowingShortcuts(true), []);
-    const openSearch = useCallback(() => setIsSearching(true), []);
+    // Go live opens from the search, which has closed by then, so focus goes back to where it was before the search.
+    const searchOpener = useRef<HTMLElement | null>(null);
+    const openSearch = useCallback(() => {
+        searchOpener.current =
+            document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null;
+        setIsSearching(true);
+    }, []);
     const isGuest = auth.user === null;
     const isMessages = component.startsWith('conversation/');
     const hasComposer = component === 'log/show' && !isGuest;
@@ -211,6 +219,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                     <GoLiveDialog
                         open={isGoingLive}
                         onOpenChange={setIsGoingLive}
+                        returnFocus={() => searchOpener.current}
                     />
                 )}
 

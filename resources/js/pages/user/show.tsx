@@ -239,12 +239,13 @@ export default function Show({
                     }
                     data-test="profile-avatar"
                 >
-                    {stream ? (
-                        <LiveStreamTrigger
-                            user={user}
-                            showProfile={false}
-                            className="flex"
-                        >
+                    {/* One trigger round either picture, so a sheet open as the stream ends can close and hand focus back. */}
+                    <LiveStreamTrigger
+                        user={user}
+                        showProfile={false}
+                        className="flex"
+                    >
+                        {stream ? (
                             <a
                                 href={stream.url}
                                 target="_blank"
@@ -264,13 +265,13 @@ export default function Show({
                                     className="bottom-[calc(-4px/var(--profile-avatar-scale,1))] origin-bottom [scale:calc(1/var(--profile-avatar-scale,1))] px-1 text-[9px] leading-3.5"
                                 />
                             </a>
-                        </LiveStreamTrigger>
-                    ) : (
-                        <ProfilePicture
-                            key={`${user.id}:${user.avatar_url}`}
-                            user={user}
-                        />
-                    )}
+                        ) : (
+                            <ProfilePicture
+                                key={`${user.id}:${user.avatar_url}`}
+                                user={user}
+                            />
+                        )}
+                    </LiveStreamTrigger>
                 </div>
                 <div
                     aria-hidden={!isHeaderVisible}

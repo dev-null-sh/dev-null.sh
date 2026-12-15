@@ -264,3 +264,80 @@ test('caps the card to the room below the rail', () => {
         /max-h-\(--radix-popover-content-available-height\)/,
     );
 });
+
+test('a sheet hands focus back to its slot when it closes, as when its stream ends', () => {
+    canHover = false;
+    let tree = render();
+    const rings = mountRings(tree);
+    press(tree, 'ada');
+    tree = render();
+
+    people = [{ ...people[0], live: null }, people[1]];
+    tree = render();
+
+    assert.equal(sheet(tree)?.props.open, false);
+    assert.equal(handler(sheet(tree), 'returnFocus')(), rings.ada);
+});
+
+test('a sheet left for a profile hands focus to no slot, and the next one closed does again', () => {
+    canHover = false;
+    let tree = render();
+    const rings = mountRings(tree);
+    press(tree, 'ada');
+    tree = render();
+
+    const card = sheet(tree)?.props.children as ReactElement<{
+        actions: ReactNode;
+    }>;
+    handler(
+        find(
+            card.props.actions,
+            (props) => props['data-test'] === 'orbit-rail-profile',
+        ),
+        'onClick',
+    )();
+    tree = render();
+
+    assert.equal(sheet(tree)?.props.open, false);
+    assert.equal(handler(sheet(tree), 'returnFocus')(), null);
+
+    press(tree, 'bo');
+    tree = render();
+    handler(sheet(tree), 'onOpenChange')(false);
+    tree = render();
+    assert.equal(handler(sheet(tree), 'returnFocus')(), rings.bo);
+});
+
+test('the go live dialog hands focus back to the You slot', () => {
+    let tree = render();
+    const you = slot();
+    handler(ring(tree, 'me'), 'ref')(you);
+    press(tree, 'me');
+    tree = render();
+
+    const dialog = find(
+        tree,
+        (props) => 'returnFocus' in props && !('title' in props),
+    );
+    assert.equal(dialog?.props.open, true);
+    assert.equal(handler(dialog, 'returnFocus')(), you);
+});
+
+test('a sheet closing because its stream ended keeps showing that stream while it slides out', () => {
+    canHover = false;
+    let tree = render();
+    mountRings(tree);
+    press(tree, 'ada');
+    tree = render();
+    const shown = people[0].live;
+
+    people = [{ ...people[0], live: null }, people[1]];
+    tree = render();
+
+    assert.equal(sheet(tree)?.props.open, false);
+    assert.equal(
+        (sheet(tree)?.props.children as ReactElement<{ stream: unknown }>)
+            ?.props.stream,
+        shown,
+    );
+});

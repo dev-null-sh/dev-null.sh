@@ -1,5 +1,5 @@
 import { ArrowUpRight, ImageOff, Play } from 'lucide-react';
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { EmbedFrame } from '@/components/link-embed';
 import { LiveBadge } from '@/components/live-badge';
 import { Button } from '@/components/ui/button';
@@ -125,7 +125,8 @@ export function WatchStreamButton({
 
 /**
  * The thumbnail with a play button that swaps in the provider's player through `EmbedFrame` while `isPlaying`. With
- * no `stream.embed` it only links out to `stream.url`. Nothing from the provider loads until play is pressed.
+ * no `stream.embed` it only links out to `stream.url`. Nothing from the provider loads until play is pressed. Focus on
+ * the play button moves to the player that replaces it, so it never drops out of the card to the page.
  */
 export function StreamPlayer({
     user,
@@ -139,13 +140,21 @@ export function StreamPlayer({
     onPlayingChange: (isPlaying: boolean) => void;
 }) {
     const platform = platformName(stream.platform);
+    const playPressedWithFocus = useRef(false);
     const frame =
         'relative block aspect-video overflow-hidden rounded-md bg-black';
 
     if (isPlaying && stream.embed) {
         return (
             <div
-                className={cn(frame, '[&_iframe]:size-full')}
+                ref={(element) => {
+                    if (element && playPressedWithFocus.current) {
+                        playPressedWithFocus.current = false;
+                        element.focus();
+                    }
+                }}
+                tabIndex={-1}
+                className={cn(frame, 'outline-none [&_iframe]:size-full')}
                 data-test="stream-player"
             >
                 <EmbedFrame
@@ -186,7 +195,11 @@ export function StreamPlayer({
     return (
         <button
             type="button"
-            onClick={() => onPlayingChange(true)}
+            onClick={(event) => {
+                playPressedWithFocus.current =
+                    document.activeElement === event.currentTarget;
+                onPlayingChange(true);
+            }}
             aria-label={`Play ${user.name}'s stream from ${platform}`}
             className={cn(frame, 'group w-full focus-visible:outline-none')}
             data-test="stream-play"

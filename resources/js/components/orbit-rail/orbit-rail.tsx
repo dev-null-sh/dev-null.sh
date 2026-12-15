@@ -53,8 +53,8 @@ function place(anchor: HTMLElement): CardPlacement {
  * The live-now rail between the log tabs and the composer: you first, then the people you follow who are live from
  * the shared `liveFollowing` prop, soonest-ending first, with one floating `LivePreviewCard` for whichever is open.
  * Like every live list, it keeps who it showed while the page is read: a stream that ends stays in place, still, until
- * the next page. Someone who goes live meanwhile joins at the end, as `liveFollowing` is read again, so no ring moves.
- * Signed-in only, and a fixed 84px tall so it never shifts the feed.
+ * the next page. Someone who goes live meanwhile joins at the end while the rail has room (24), as `liveFollowing` is
+ * read again, so no ring moves. Signed-in only, and a fixed 84px tall so it never shifts the feed.
  */
 export function OrbitRail() {
     const {
@@ -92,7 +92,14 @@ function Rail({
     const focusReturn = useRef<HTMLElement | null>(null);
     const interactedOutside = useRef(false);
     const [card, setCard] = useState<OpenCard | null>(null);
-    const [sheet, setSheet] = useState<{ id: string; open: boolean } | null>(
+    // `leftForProfile`: it closed to open a profile, which takes focus with the page, so focus goes back to no slot.
+    const [sheet, setSheet] = useState<{
+        id: string;
+        open: boolean;
+        leftForProfile?: boolean;
+    } | null>(null);
+    // The sheet's stream as last shown, so a sheet closing because the stream ended keeps its card while it slides out.
+    const [lastSheetStream, setLastSheetStream] = useState<LiveStream | null>(
         null,
     );
     const [isGoingLive, setIsGoingLive] = useState(false);
@@ -302,8 +309,17 @@ function Rail({
 
     const sheetPerson = sheet ? personOf(sheet.id) : undefined;
     const sheetStream = sheet ? streamOf(sheet.id) : null;
-    const closeSheet = () =>
-        setSheet((current) => current && { ...current, open: false });
+
+    if (sheetStream !== null && sheetStream !== lastSheetStream) {
+        setLastSheetStream(sheetStream);
+    }
+
+    const shownSheetStream = sheetStream ?? lastSheetStream;
+    const leaveSheetForProfile = () =>
+        setSheet(
+            (current) =>
+                current && { ...current, open: false, leftForProfile: true },
+        );
     const lane = laneColor(openPerson ? openPerson.user.lane : me.lane);
 
     const cardFor = (
@@ -492,13 +508,23 @@ function Rail({
                         (current) => current && { ...current, open: isOpen },
                     )
                 }
+                // Escape, a tap outside or the stream ending hand focus back to the slot, which stays in place.
+                returnFocus={() =>
+                    sheet && !sheet.leftForProfile
+                        ? slots.current.get(sheet.id)
+                        : null
+                }
             >
                 {sheet &&
-                    sheetStream &&
-                    cardFor(sheet.id, sheetStream, closeSheet)}
+                    shownSheetStream &&
+                    cardFor(sheet.id, shownSheetStream, leaveSheetForProfile)}
             </LiveStreamSheet>
 
-            <GoLiveDialog open={isGoingLive} onOpenChange={setIsGoingLive} />
+            <GoLiveDialog
+                open={isGoingLive}
+                onOpenChange={setIsGoingLive}
+                returnFocus={() => slots.current.get(you)}
+            />
         </section>
     );
 }

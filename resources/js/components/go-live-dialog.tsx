@@ -32,12 +32,18 @@ export function endStream(callbacks?: {
     });
 }
 
+/**
+ * Asks for the stream link and how long to show it. It opens from no Radix trigger, so however it closes (Cancel,
+ * Escape, going live) it focuses what `returnFocus` gives, read as it closes: whatever opened it.
+ */
 export function GoLiveDialog({
     open,
     onOpenChange,
+    returnFocus,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    returnFocus: () => HTMLElement | null | undefined;
 }) {
     const [hours, setHours] = useState(defaultHours);
     const hoursLabel = hours === 1 ? '1 hour' : `${hours} hours`;
@@ -45,7 +51,13 @@ export function GoLiveDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent>
+            <DialogContent
+                onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    returnFocus()?.focus();
+                }}
+                data-test="go-live-dialog"
+            >
                 <DialogTitle>Go live</DialogTitle>
                 <DialogDescription>
                     Share your YouTube or Twitch stream and your avatar gets a

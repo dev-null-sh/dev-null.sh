@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { CSSProperties, ReactNode } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { LiveBadge } from '@/components/live-badge';
 import { LiveUntil } from '@/components/live/live-preview-card';
 import { PlatformGlyph } from '@/components/live/platform-glyph';
@@ -177,21 +177,40 @@ export function LiveStreamTrigger({
     const [isHoverOpen, setIsHoverOpen] = useState(false);
     const [isPinned, setIsPinned] = useState(false);
     const [isSheetOpen, setIsSheetOpen] = useState(false);
+    const stream = useLiveStream(user);
+    // The stream as last shown, so a sheet closing because it ended keeps its card while it slides out.
+    const [lastStream, setLastStream] = useState(stream);
+    const anchor = useRef<HTMLSpanElement>(null);
+    const leftForProfile = useRef(false);
     const hover = useHoverIntent({
         openDelay: 300,
         onChange: (isHovering) => {
-            if (isHovering || !isPinned) {
+            if (stream !== null && (isHovering || !isPinned)) {
                 setIsHoverOpen(isHovering);
             }
         },
     });
 
-    const stream = useLiveStream(user);
+    if (stream !== null && stream !== lastStream) {
+        setLastStream(stream);
+    }
 
-    if (!stream) {
+    const shownStream = stream ?? lastStream;
+
+    // Their stream ended: whatever was open closes, so a stream they start later waits for another hover or tap.
+    if (stream === null && (isHoverOpen || isPinned || isSheetOpen)) {
+        setIsHoverOpen(false);
+        setIsPinned(false);
+        setIsSheetOpen(false);
+    }
+
+    // Someone who has not streamed while this was shown gets no popover or sheet, which keeps a long feed light.
+    if (shownStream === null) {
         return <span className={className}>{children}</span>;
     }
 
+    // From their first stream on, the same tree with or without one, so the sheet can close and hand focus back when
+    // it ends.
     return (
         <Popover
             open={hoverCard && isHoverOpen}
@@ -205,11 +224,15 @@ export function LiveStreamTrigger({
         >
             <PopoverAnchor asChild>
                 <span
+                    ref={anchor}
                     className={className}
                     onPointerEnter={hover.onPointerEnter}
                     onPointerLeave={hover.onPointerLeave}
                     onClickCapture={(event) => {
-                        if (window.matchMedia('(hover: hover)').matches) {
+                        if (
+                            stream === null ||
+                            window.matchMedia('(hover: hover)').matches
+                        ) {
                             return;
                         }
 
@@ -222,30 +245,48 @@ export function LiveStreamTrigger({
                 </span>
             </PopoverAnchor>
 
-            <PopoverContent
-                align="start"
-                sideOffset={8}
-                className="w-76 rounded-lg p-3"
-                onOpenAutoFocus={(event) => event.preventDefault()}
-                onPointerEnter={hover.onPointerEnter}
-                onPointerLeave={hover.onPointerLeave}
-            >
-                <LiveStreamCard
-                    user={user}
-                    stream={stream}
-                    canPlay
-                    onPlayingChange={setIsPinned}
-                />
-            </PopoverContent>
+            {stream && (
+                <PopoverContent
+                    align="start"
+                    sideOffset={8}
+                    // Capped to the room on whichever side it opens, scrolling inside on a short or zoomed screen.
+                    className="max-h-(--radix-popover-content-available-height) w-76 overflow-y-auto overscroll-contain rounded-lg p-3"
+                    onOpenAutoFocus={(event) => event.preventDefault()}
+                    onPointerEnter={hover.onPointerEnter}
+                    onPointerLeave={hover.onPointerLeave}
+                    data-test="live-stream-popover"
+                >
+                    <LiveStreamCard
+                        user={user}
+                        stream={stream}
+                        canPlay
+                        onPlayingChange={setIsPinned}
+                    />
+                </PopoverContent>
+            )}
 
             <LiveStreamSheet
                 title={`${user.name} is live`}
                 open={isSheetOpen}
                 onOpenChange={setIsSheetOpen}
-            >
-                <LiveStreamCard user={user} stream={stream} canPlay />
+                returnFocus={() => {
+                    // Back to what was tapped, or to what stands in its place once the stream has ended; not when the
+                    // sheet closed to open the profile, which takes focus with the page.
+                    const target = leftForProfile.current
+                        ? null
+                        : anchor.current?.querySelector<HTMLElement>(
+                              'a[href], button',
+                          );
+                    leftForProfile.current = false;
 
-                {showProfile && (
+                    return target;
+                }}
+            >
+                {shownStream && (
+                    <LiveStreamCard user={user} stream={shownStream} canPlay />
+                )}
+
+                {shownStream && showProfile && (
                     <div className="mt-4 flex items-center gap-3 border-t pt-4">
                         <span className="relative flex shrink-0 rounded-full p-1">
                             <UserAvatar user={user} className="size-11" />
@@ -270,7 +311,10 @@ export function LiveStreamTrigger({
                             <Link
                                 href={show(user)}
                                 prefetch
-                                onClick={() => setIsSheetOpen(false)}
+                                onClick={() => {
+                                    leftForProfile.current = true;
+                                    setIsSheetOpen(false);
+                                }}
                             >
                                 Open profile
                             </Link>
@@ -284,27 +328,41 @@ export function LiveStreamTrigger({
 
 /**
  * A sheet from the bottom on phones, and a small dialog on wider touch screens such as tablets, for whatever shows a
- * stream where nothing hovers. `title` names it for screen readers; the content shows who is live.
+ * stream where nothing hovers. `title` names it for screen readers; the content shows who is live. Opening moves focus
+ * onto the sheet itself, not its first control, which can be End stream. The sheet has no Radix trigger, so closing it
+ * any way (Escape, a tap outside, the stream ending) focuses what `returnFocus` gives, read as it closes.
  */
 export function LiveStreamSheet({
     title,
     open,
     onOpenChange,
+    returnFocus,
     children,
 }: {
     title: string;
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    returnFocus: () => HTMLElement | null | undefined;
     children: ReactNode;
 }) {
+    const content = useRef<HTMLDivElement>(null);
+
     return (
         <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
             <DialogPortal>
                 <DialogOverlay className="bg-black/50" />
                 <DialogPrimitive.Content
+                    ref={content}
                     aria-describedby={undefined}
-                    onOpenAutoFocus={(event) => event.preventDefault()}
-                    className="fixed inset-x-0 bottom-0 z-50 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-t-lg border-t bg-popover p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-lg duration-200 data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-96 sm:-translate-1/2 sm:rounded-lg sm:border sm:data-[state=closed]:fade-out-0 sm:data-[state=closed]:slide-out-to-bottom-0 sm:data-[state=open]:fade-in-0 sm:data-[state=open]:slide-in-from-bottom-0"
+                    onOpenAutoFocus={(event) => {
+                        event.preventDefault();
+                        content.current?.focus();
+                    }}
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        returnFocus()?.focus();
+                    }}
+                    className="fixed inset-x-0 bottom-0 z-50 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-t-lg border-t bg-popover p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-96 sm:-translate-1/2 sm:rounded-lg sm:border sm:data-[state=closed]:fade-out-0 sm:data-[state=closed]:slide-out-to-bottom-0 sm:data-[state=open]:fade-in-0 sm:data-[state=open]:slide-in-from-bottom-0"
                     data-test="live-stream-sheet"
                 >
                     <span
