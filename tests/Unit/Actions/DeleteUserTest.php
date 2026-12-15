@@ -574,3 +574,14 @@ it("ends their stream wherever it still shows, as on their followers' Orbit Rail
     expect(Event::dispatched(ProfilesUpdated::class, fn (ProfilesUpdated $event): bool => $event->changesLive && $event->profileIds === [$user->id]))
         ->toHaveCount($isLive ? 1 : 0);
 })->with(['live' => true, 'offline' => false]);
+
+it('ends their stream from the account as it is once locked, though the one handed was read before they went live', function (): void {
+    $user = User::factory()->live()->create();
+    $stale = User::query()->findOrFail($user->id);
+    $stale->live_ends_at = null;
+    Event::fake([ProfilesUpdated::class]);
+
+    resolve(DeleteUser::class)->handle($stale);
+
+    Event::assertDispatched(ProfilesUpdated::class, fn (ProfilesUpdated $event): bool => $event->changesLive && $event->profileIds === [$user->id]);
+});

@@ -53,7 +53,7 @@ final readonly class DeleteUser
     public function handle(User $user): void
     {
         DB::transaction(function () use ($user): void {
-            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             $this->updateCommitHotScores->handle($this->engagedCommitIds($user));
 
@@ -118,7 +118,8 @@ final readonly class DeleteUser
             event(new UsersUpdated(resolve(AdminsQuery::class)->ids(), UserUpdate::Moderation));
 
             // Wherever they still show as live, as on their followers' Orbit Rails, the stream ends with them.
-            if ($user->liveStream() instanceof LiveStream) {
+            // As locked: the user handed in may have been read before they went live.
+            if ($locked->liveStream() instanceof LiveStream) {
                 event(new ProfilesUpdated([$user->id], changesLive: true));
             }
 

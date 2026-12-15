@@ -116,9 +116,13 @@ export function useListedLiveStreams<
     }, [ids]);
 
     return shown.map((listedUser) => {
+        // Someone the last read leaves out, unfollowed, muted or blocked since, keeps their place, but not the latest
+        // commit read before: nothing reads it again for them, and it may be deleted, hidden or theirs to not be seen.
         const user =
             users.find((candidate) => candidate.id === listedUser.id) ??
-            listedUser;
+            ('latest_commit' in listedUser
+                ? { ...listedUser, latest_commit: null }
+                : listedUser);
 
         return {
             user,

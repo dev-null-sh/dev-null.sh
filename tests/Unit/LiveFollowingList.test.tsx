@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, test, vi } from 'vite-plus/test';
 import {
@@ -48,6 +48,9 @@ function container(): Element {
 
 let fake: ReturnType<typeof fakeConnection>;
 let listed: { id: string; live: string | null }[] = [];
+const recordListed = (shown: typeof listed) => {
+    listed = shown;
+};
 
 function List({
     people,
@@ -58,12 +61,13 @@ function List({
     url: string;
     addsJoining?: boolean;
 }) {
-    listed = useListedLiveStreams(people, url, { addsJoining }).map(
+    const shown = useListedLiveStreams(people, url, { addsJoining }).map(
         ({ user, live }) => ({
             id: user.id,
             live: live?.url ?? null,
         }),
     );
+    useEffect(() => recordListed(shown));
 
     return null;
 }
@@ -275,6 +279,55 @@ test('a list opens with at most 24, though the read it is handed carries those a
         listed.map(({ id }) => id),
         people.slice(0, 24).map(({ id }) => id),
     );
+
+    act(() => root.unmount());
+});
+
+test('a rail shows the latest commit only of those the last read still lists, and again once it lists them', () => {
+    const root = createRoot(container());
+    type Followed = Person & { latest_commit: { id: string } | null };
+    let commits: { id: string; commit: string | null }[] = [];
+    const recordCommits = (shown: typeof commits) => {
+        commits = shown;
+    };
+    function Rail({ people }: { people: Followed[] }) {
+        const shown = useListedLiveStreams(people, '/log/commits', {
+            addsJoining: true,
+        }).map(({ user }) => ({
+            id: user.id,
+            commit: user.latest_commit?.id ?? null,
+        }));
+        useEffect(() => recordCommits(shown));
+
+        return null;
+    }
+    const gil = {
+        id: 'gil',
+        live: stream('https://twitch.tv/gil'),
+        latest_commit: { id: 'gil-1' },
+    };
+    const hal = {
+        id: 'hal',
+        live: stream('https://twitch.tv/hal'),
+        latest_commit: { id: 'hal-1' },
+    };
+    const render = (people: Followed[]) =>
+        act(() => root.render(<Rail people={people} />));
+
+    render([gil, hal]);
+    // Hal was unfollowed, muted or blocked: he keeps his place, without what the rail last read he posted.
+    render([gil]);
+    assert.deepEqual(commits, [
+        { id: 'gil', commit: 'gil-1' },
+        { id: 'hal', commit: null },
+    ]);
+
+    // Followed or unmuted again, the read lists him with his latest commit as it is now.
+    render([gil, { ...hal, latest_commit: { id: 'hal-2' } }]);
+    assert.deepEqual(commits, [
+        { id: 'gil', commit: 'gil-1' },
+        { id: 'hal', commit: 'hal-2' },
+    ]);
 
     act(() => root.unmount());
 });
