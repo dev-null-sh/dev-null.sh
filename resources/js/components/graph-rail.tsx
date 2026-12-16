@@ -409,6 +409,7 @@ export function RailAvatar({
     const isOrganization = 'type' in user && user.type === 'organization';
     const isLive = useLiveStream(isOrganization ? null : user) !== null;
     const ringPath = isOrganization ? squareRingPath : roundRingPath;
+    const hasProgress = progress !== undefined;
 
     return (
         <span
@@ -422,19 +423,16 @@ export function RailAvatar({
                     'relative flex border-2 border-(--lane) p-0.5 transition-opacity duration-200',
                     isOrganization ? 'rounded-lg' : 'rounded-full',
                     dimmedNode,
-                    {
-                        'border-red-600': isLive,
-                        'border-transparent': progress !== undefined,
-                    },
+                    // The live ring takes the border's place, and the progress ring draws its own.
+                    { 'border-transparent': isLive || hasProgress },
                 )}
             >
-                {progress !== undefined && (
+                {hasProgress && (
                     <>
                         <span
                             className={cn(
-                                'pointer-events-none absolute -inset-0.5 border-2 border-dashed transition-opacity duration-150 ease-out motion-reduce:transition-none',
+                                'pointer-events-none absolute -inset-0.5 border-2 border-dashed border-(--lane) transition-opacity duration-150 ease-out motion-reduce:transition-none',
                                 isOrganization ? 'rounded-lg' : 'rounded-full',
-                                isLive ? 'border-red-600' : 'border-(--lane)',
                                 progress > 0 ? 'opacity-0' : 'opacity-100',
                             )}
                         />
@@ -449,12 +447,7 @@ export function RailAvatar({
                         >
                             <path
                                 d={ringPath}
-                                className={cn(
-                                    isLive
-                                        ? 'stroke-red-600'
-                                        : 'stroke-(--lane)',
-                                    'opacity-25',
-                                )}
+                                className="stroke-(--lane) opacity-25"
                             />
                             <path
                                 d={ringPath}
@@ -462,12 +455,7 @@ export function RailAvatar({
                                 strokeDasharray={1}
                                 strokeLinecap="round"
                                 strokeDashoffset={1 - Math.min(progress, 1)}
-                                className={cn(
-                                    isLive
-                                        ? 'stroke-red-600'
-                                        : 'stroke-(--lane)',
-                                    'transition-[stroke-dashoffset] duration-150 ease-out motion-reduce:transition-none',
-                                )}
+                                className="stroke-(--lane) transition-[stroke-dashoffset] duration-150 ease-out motion-reduce:transition-none"
                             />
                         </svg>
                     </>
@@ -482,7 +470,19 @@ export function RailAvatar({
                 )}
             </span>
             {isLive && (
-                <LiveAvatarMarker className="px-1 text-[9px] leading-3.5" />
+                // Over the bordered avatar's box, so the live ring lands where the border was and dims with it.
+                <span
+                    className={cn(
+                        'absolute inset-0 rounded-full transition-opacity duration-200',
+                        dimmedNode,
+                    )}
+                >
+                    {/* The staged composer node keeps its progress ring while you stream, so only the pill says live. */}
+                    <LiveAvatarMarker
+                        laneColor={hasProgress ? undefined : 'var(--lane)'}
+                        className="px-1 text-[9px] leading-3.5"
+                    />
+                </span>
             )}
         </span>
     );

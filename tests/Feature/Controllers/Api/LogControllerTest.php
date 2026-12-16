@@ -165,7 +165,7 @@ it('tells on each commit whether its author is live', function (): void {
         ->assertJsonPath('data.0.author.live', [
             'platform' => 'twitch',
             'url' => 'https://www.twitch.tv/octocat',
-            'thumbnail_url' => 'https://static-cdn.jtvnw.net/previews-ttv/live_user_octocat-1280x720.jpg',
+            'thumbnail_url' => 'https://static-cdn.jtvnw.net/previews-ttv/live_user_octocat-640x360.jpg',
             'ends_at' => now()->addHour()->toIso8601ZuluString(),
         ])
         ->assertJsonPath('data.1.id', $offline->id)

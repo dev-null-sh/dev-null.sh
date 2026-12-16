@@ -1,5 +1,5 @@
 import type { SharedClock } from '@/lib/utils';
-import type { Auth, SuggestedUser, User } from '@/types/auth';
+import type { Auth, LiveFollowed, SuggestedUser } from '@/types/auth';
 import type { Commit } from '@/types/commit';
 import type { JoinedGuild } from '@/types/guild';
 import type {
@@ -49,7 +49,7 @@ declare module '@inertiajs/core' {
             /** When the server rendered the page, in milliseconds. */
             now: number;
             suggestedUsers?: SuggestedUser[];
-            liveFollowing?: User[];
+            liveFollowing?: LiveFollowed[];
             hotTopics?: { id: string; name: string; summary: string | null }[];
             [key: string]: unknown;
         };

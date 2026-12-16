@@ -54,6 +54,7 @@ import { useProfileCommits } from '@/hooks/use-profile-commits';
 import { refreshSharedState, useSharedState } from '@/hooks/use-shared-state';
 import AppLayout from '@/layouts/app-layout';
 import { commitStateKey } from '@/lib/commit-state';
+import { platformName } from '@/lib/live';
 import { exactCountTitle, formatCount } from '@/lib/numbers';
 import { profileAvatarPosition } from '@/lib/profile-avatar';
 import { formatClockMonth, laneColor, laneTint } from '@/lib/utils';
@@ -238,34 +239,39 @@ export default function Show({
                     }
                     data-test="profile-avatar"
                 >
-                    {stream ? (
-                        <LiveStreamTrigger
-                            user={user}
-                            showProfile={false}
-                            className="flex"
-                        >
+                    {/* One trigger round either picture, so a sheet open as the stream ends can close and hand focus back. */}
+                    <LiveStreamTrigger
+                        user={user}
+                        showProfile={false}
+                        className="flex"
+                    >
+                        {stream ? (
                             <a
                                 href={stream.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                aria-label={`Watch ${user.name} live on ${stream.url.includes('twitch.tv') ? 'Twitch' : 'YouTube'}`}
-                                className="relative flex rounded-full"
+                                aria-label={`Watch ${user.name} live on ${platformName(stream.platform)}`}
+                                // The padding, like the stroke, grows as the avatar shrinks, so the gap stays 2px at any scale.
+                                className="relative -m-[calc(4px/var(--profile-avatar-scale,1))] flex rounded-full p-[calc(4px/var(--profile-avatar-scale,1))] [--live-ring-width:calc(2px/var(--profile-avatar-scale,1))]"
                                 data-test="profile-live-avatar"
                             >
                                 <UserAvatar
                                     user={user}
-                                    className="size-20 text-2xl ring-[calc(2px/var(--profile-avatar-scale,1))] ring-red-600 ring-offset-4 ring-offset-card"
+                                    className="size-20 text-2xl"
                                     pixels={160}
                                 />
-                                <LiveAvatarMarker className="bottom-[calc(-10px/var(--profile-avatar-scale,1))] origin-bottom [scale:calc(1/var(--profile-avatar-scale,1))] px-1 text-[9px] leading-3.5" />
+                                <LiveAvatarMarker
+                                    laneColor={lane}
+                                    className="bottom-[calc(-4px/var(--profile-avatar-scale,1))] origin-bottom [scale:calc(1/var(--profile-avatar-scale,1))] px-1 text-[9px] leading-3.5"
+                                />
                             </a>
-                        </LiveStreamTrigger>
-                    ) : (
-                        <ProfilePicture
-                            key={`${user.id}:${user.avatar_url}`}
-                            user={user}
-                        />
-                    )}
+                        ) : (
+                            <ProfilePicture
+                                key={`${user.id}:${user.avatar_url}`}
+                                user={user}
+                            />
+                        )}
+                    </LiveStreamTrigger>
                 </div>
                 <div
                     aria-hidden={!isHeaderVisible}
