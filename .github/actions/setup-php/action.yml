@@ -11,9 +11,9 @@ runs:
   using: composite
   steps:
     - name: Setup PHP
-      uses: shivammathur/setup-php@5ce7e2e576dd15b63ab967b972e95cf477a3a6a0 # main
+      uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
       with:
-        php-version: 8.6
+        php-version: 8.5
         tools: composer:v2
         extensions: pdo_pgsql
         coverage: ${{ inputs.coverage }}
@@ -30,8 +30,8 @@ runs:
         path: |
           vendor
           ${{ steps.composer-cache.outputs.dir }}
-        key: ${{ runner.os }}-php8.6-composer-${{ hashFiles('composer.lock') }}
-        restore-keys: ${{ runner.os }}-php8.6-composer-
+        key: ${{ runner.os }}-php8.5-composer-${{ hashFiles('composer.lock') }}
+        restore-keys: ${{ runner.os }}-php8.5-composer-
 
     - name: Install Composer Dependencies
       shell: bash
