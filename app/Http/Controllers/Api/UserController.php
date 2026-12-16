@@ -40,6 +40,10 @@ final readonly class UserController
                 'follows_you' => $user->isFollowing($currentUser),
                 'is_muting' => $currentUser->isMuting($user),
                 'pasteis_received' => $user->pasteis_received,
+                'pasteis_collection' => $currentUser->pasteis_mode ? [
+                    'diamond' => $user->pasteis_diamond_received,
+                    'frosted' => $user->pasteis_frosted_received,
+                ] : null,
                 // API clients don't know the half-year scale yet, so they keep getting the year for anyone past a month.
                 'activity' => $activity->get($user, $currentUser, scales: [ActivityScale::Day, ActivityScale::Week, ActivityScale::Month]),
                 'streaks' => $userStreaks,

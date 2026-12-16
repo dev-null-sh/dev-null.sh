@@ -254,6 +254,8 @@ test('a failed first batch preserves later batches for the safety retry', async 
 test('a replacement trigger keeps both stars and pasteis current through the shared card read', async () => {
     let stars = 0;
     const id = 'replacement-card';
+    let diamond = 2;
+    let frosted = 1;
     vi.stubGlobal('fetch', async () =>
         Response.json({
             commits: [
@@ -261,7 +263,9 @@ test('a replacement trigger keeps both stars and pasteis current through the sha
                     id,
                     stars_count: 3,
                     starred: true,
-                    pasteis_count: 7,
+                    pasteis_count: 4 + diamond + frosted,
+                    pasteis_diamond_count: diamond,
+                    pasteis_frosted_count: frosted,
                     replies_count: 2,
                 },
             ],
@@ -292,4 +296,15 @@ test('a replacement trigger keeps both stars and pasteis current through the sha
 
     assert.equal(stars, 3);
     assert.equal(sharedValue(commitStateKey('pasteis_count', id)), 7);
+    assert.equal(sharedValue(commitStateKey('pasteis_diamond_count', id)), 2);
+    assert.equal(sharedValue(commitStateKey('pasteis_frosted_count', id)), 1);
+
+    // An older read must not undo either variant.
+    diamond = 0;
+    frosted = 0;
+    fake.joined.get(`commits.${id}`)?.emit('engagement');
+    await vi.advanceTimersByTimeAsync(300);
+    assert.equal(sharedValue(commitStateKey('pasteis_count', id)), 7);
+    assert.equal(sharedValue(commitStateKey('pasteis_diamond_count', id)), 2);
+    assert.equal(sharedValue(commitStateKey('pasteis_frosted_count', id)), 1);
 });
