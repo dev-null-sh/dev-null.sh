@@ -1,33 +1,14 @@
 import { router, usePage } from '@inertiajs/react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { update } from '@/actions/App/Http/Controllers/UserRemotesController';
-import { RemoteSoundIcon } from '@/components/remote-sound-icon';
-import { Button } from '@/components/ui/button';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import {
     useRemoteAlertsEnabled,
     useRemoteNotificationSupport,
 } from '@/hooks/use-chat';
 import { usePicked } from '@/hooks/use-picked';
-import type {
-    RemoteAlertChannel,
-    RemoteSound,
-} from '@/lib/remote-notifications';
-import {
-    REMOTE_SOUNDS,
-    remoteSound,
-    remoteSoundSource,
-    setRemoteAlerts,
-    setRemoteSound,
-    subscribeRemoteAlerts,
-} from '@/lib/remote-notifications';
+import type { RemoteAlertChannel } from '@/lib/remote-notifications';
+import { setRemoteAlerts } from '@/lib/remote-notifications';
 import { RemotePushValidationError } from '@/lib/remote-push';
 import { cn } from '@/lib/utils';
 
@@ -40,25 +21,19 @@ export function RemotesSetting() {
     const processing = picked !== null;
     const enabled = picked ?? auth.remotes !== null;
     const alertsEnabled = useRemoteAlertsEnabled(auth.user?.id ?? null);
-    const soundEnabled = useRemoteAlertsEnabled(auth.user?.id ?? null, 'sound');
     const supported = useRemoteNotificationSupport();
     const offsiteEnabled = useRemoteAlertsEnabled(
         auth.user?.id ?? null,
         'offsite',
     );
     const [savingAlerts, setSavingAlerts] = useState(false);
-    const selectedSound = useSyncExternalStore<RemoteSound>(
-        subscribeRemoteAlerts,
-        () => (auth.user === null ? 'msn' : remoteSound(auth.user.id)),
-        () => 'msn',
-    );
-    const preview = useRef<HTMLAudioElement | null>(null);
-
-    useEffect(() => () => preview.current?.pause(), []);
 
     const saveAlerts = (
         enabled: boolean,
-        channel: RemoteAlertChannel = 'notifications',
+        channel: Extract<
+            RemoteAlertChannel,
+            'notifications' | 'offsite'
+        > = 'notifications',
     ) => {
         if (auth.user === null || savingAlerts) return;
         setSavingAlerts(true);
@@ -66,9 +41,7 @@ export function RemotesSetting() {
             .then((saved) => {
                 if (!saved)
                     toast.error(
-                        channel === 'sound'
-                            ? 'Could not save notification sound. Check your browser’s storage settings.'
-                            : 'Could not save notifications. Check your browser’s site permissions and storage settings.',
+                        'Could not save notifications. Check your browser’s site permissions and storage settings.',
                     );
             })
             .catch((error: unknown) =>
@@ -226,106 +199,6 @@ export function RemotesSetting() {
                         )}
                     />
                 </button>
-            </div>
-            <div className="mt-6 flex items-start justify-between gap-6 border-t pt-6">
-                <div className="min-w-0 space-y-2">
-                    <h3 id="remote-sound-label" className="text-sm font-medium">
-                        Notification sound
-                    </h3>
-                    <p
-                        id="remote-sound-description"
-                        className="text-sm text-muted-foreground"
-                    >
-                        Play a sound for new messages while the site is open.
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    role="switch"
-                    aria-checked={soundEnabled}
-                    aria-labelledby="remote-sound-label"
-                    aria-describedby="remote-sound-description"
-                    disabled={!enabled || savingAlerts}
-                    onClick={() => saveAlerts(!soundEnabled, 'sound')}
-                    className={cn(
-                        'mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-transparent p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50',
-                        soundEnabled ? 'bg-primary' : 'bg-muted-foreground/30',
-                    )}
-                    data-test="remote-sound-setting"
-                >
-                    <span
-                        className={cn(
-                            'size-4.5 rounded-full bg-background shadow-sm transition-transform motion-reduce:transition-none',
-                            soundEnabled && 'translate-x-5',
-                        )}
-                    />
-                </button>
-            </div>
-            <div className="mt-4 space-y-2">
-                <div className="flex items-center gap-2">
-                    <Select
-                        value={selectedSound}
-                        disabled={!enabled || !soundEnabled}
-                        onValueChange={(value) => {
-                            preview.current?.pause();
-                            if (
-                                auth.user !== null &&
-                                !setRemoteSound(
-                                    auth.user.id,
-                                    value as RemoteSound,
-                                )
-                            ) {
-                                toast.error(
-                                    'Could not save notification sound. Check your browser’s storage settings.',
-                                );
-                            }
-                        }}
-                    >
-                        <SelectTrigger
-                            aria-label="Message sound"
-                            className="w-52"
-                        >
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {Object.entries(REMOTE_SOUNDS).map(
-                                ([value, { label }]) => (
-                                    <SelectItem key={value} value={value}>
-                                        <span className="flex items-center gap-2">
-                                            <RemoteSoundIcon
-                                                sound={value as RemoteSound}
-                                                className="size-4 shrink-0"
-                                            />
-                                            {label}
-                                        </span>
-                                    </SelectItem>
-                                ),
-                            )}
-                        </SelectContent>
-                    </Select>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        disabled={!enabled || !soundEnabled}
-                        onClick={() => {
-                            preview.current ??= new Audio();
-                            preview.current.src =
-                                remoteSoundSource(selectedSound);
-                            void preview.current
-                                .play()
-                                .catch(() =>
-                                    toast.error(
-                                        'Could not play the sound. Please try again.',
-                                    ),
-                                );
-                        }}
-                    >
-                        Preview
-                    </Button>
-                </div>
-                <p className="text-sm text-muted-foreground">
-                    Saved in this browser.
-                </p>
             </div>
         </section>
     );

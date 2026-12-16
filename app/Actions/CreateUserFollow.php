@@ -36,6 +36,7 @@ final readonly class CreateUserFollow
             $follower->following()->newPivotStatement()->insertOrIgnore([
                 'follower_id' => $follower->id,
                 'followed_id' => $followed->id,
+                'notify_live' => true,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);

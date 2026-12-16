@@ -38,6 +38,7 @@ use Traversable;
  * @phpstan-type ExportPollVote array{commit_id: string, option: string, created_at: string}
  * @phpstan-type ExportMessage array{to: string|null, body: string, voice: string|null, created_at: string}
  * @phpstan-type ExportUser array{handle: string}
+ * @phpstan-type ExportFollow array{handle: string, notify_live: bool}
  * @phpstan-type ExportActiveDay array{date: string, web_app: bool, native_mobile_app: bool, lite_mobile_app: bool, mac_app: bool, other_app: bool}
  * @phpstan-type UserExport array{
  *     schema_version: int,
@@ -49,8 +50,8 @@ use Traversable;
  *     polls: Generator<int, ExportPoll>,
  *     poll_votes: Generator<int, ExportPollVote>,
  *     stars: Generator<int, string>,
- *     following: Generator<int, ExportUser>,
- *     followers: Generator<int, ExportUser>,
+ *     following: Generator<int, ExportFollow>,
+ *     followers: Generator<int, ExportFollow>,
  *     muting: Generator<int, ExportUser>,
  *     blocking: Generator<int, ExportUser>,
  *     dismissed_suggestions: Generator<int, ExportUser>,
@@ -86,7 +87,7 @@ final readonly class CreateExport
     public function handle(User $user): array
     {
         return [
-            'schema_version' => 9,
+            'schema_version' => 10,
             'exported_at' => now()->toIso8601String(),
             'profile' => [
                 'github_id' => $user->github_id,
@@ -110,6 +111,7 @@ final readonly class CreateExport
                 'pasteis_given_today' => $user->pasteis_given_today,
                 'pasteis_given_on' => $user->pasteis_given_on?->toDateString(),
                 'remotes_enabled' => $user->remotes_enabled,
+                'live_notifications_enabled' => $user->live_notifications_enabled,
                 'remotes_from' => $user->remotes_from->value,
                 'pull_receipts' => $user->pull_receipts,
                 'push_follows' => $user->push_follows,
@@ -133,8 +135,8 @@ final readonly class CreateExport
             'polls' => $this->polls($user),
             'poll_votes' => $this->pollVotes($user),
             'stars' => $this->stars($user),
-            'following' => $this->handles($user->following()),
-            'followers' => $this->handles($user->followers()),
+            'following' => $this->handlesWithLive($user->following()),
+            'followers' => $this->handlesWithLive($user->followers()),
             'muting' => $this->handles($user->muting()),
             'blocking' => $this->handles($user->blocking()),
             'dismissed_suggestions' => $this->handles($user->dismissedSuggestions()),
@@ -426,6 +428,22 @@ final readonly class CreateExport
 
         foreach ($users as $user) {
             yield ['handle' => $user->handle];
+        }
+    }
+
+    /**
+     * @param  BelongsToMany<User, User>  $users
+     * @return Generator<int, ExportFollow>
+     */
+    private function handlesWithLive(BelongsToMany $users): Generator
+    {
+        /** @var LazyCollection<int, object{handle: string, notify_live: bool|int|string|null}> $users */
+        $users = $users->join('profiles', 'profiles.id', '=', 'users.id')->toBase()
+            ->select(['users.id', 'profiles.handle', 'follows.notify_live'])
+            ->lazyById(500, 'users.id', 'id');
+
+        foreach ($users as $user) {
+            yield ['handle' => $user->handle, 'notify_live' => (bool) $user->notify_live];
         }
     }
 
