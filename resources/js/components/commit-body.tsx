@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CertificateText } from '@/components/certificate-text';
 import { CodeBlock } from '@/components/code-block';
 import { LinkifiedText } from '@/components/linkified-text';
+import { NataNullersCard } from '@/components/nata-nullers-card';
 import { bodyBlocks } from '@/lib/code';
 import { emojify } from '@/lib/emoji';
 import { cn } from '@/lib/utils';
@@ -68,6 +69,35 @@ export function CommitBody({
     );
 }
 
+/**
+ * A translation is plain text, so a verified score commit lends its mark to the translated block and stays unfolded.
+ */
+export function carryScore(
+    own: BodySegment[],
+    segments: BodySegment[],
+    previewSegments: BodySegment[] | null,
+): { segments: BodySegment[]; previewSegments: BodySegment[] | null } {
+    const marked = own.find(
+        (segment) =>
+            segment.type === 'block' &&
+            segment.language === 'nata-nullers' &&
+            segment.score !== undefined,
+    );
+
+    if (marked?.type !== 'block') {
+        return { segments, previewSegments };
+    }
+
+    return {
+        segments: segments.map((segment) =>
+            segment.type === 'block' && segment.language === 'nata-nullers'
+                ? { ...segment, score: marked.score }
+                : segment,
+        ),
+        previewSegments: null,
+    };
+}
+
 export function BodySegments({
     segments,
     mentions,
@@ -112,6 +142,20 @@ export function BodySegments({
                             </code>
                         );
                     case 'block':
+                        // Only a block the server marked with a score is a card; any other stays the code it was written as.
+                        if (
+                            segment.language === 'nata-nullers' &&
+                            segment.score !== undefined
+                        ) {
+                            return (
+                                <NataNullersCard
+                                    key={index}
+                                    score={segment.score}
+                                    isStatic={isStatic}
+                                />
+                            );
+                        }
+
                         return (
                             <CodeBlock
                                 key={index}

@@ -3,6 +3,7 @@ import { Languages } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import CommitTranslationController from '@/actions/App/Http/Controllers/CommitTranslationController';
+import { carryScore } from '@/components/commit-body';
 import { useCommitNotFound } from '@/hooks/use-deleted-resources';
 import { signIn } from '@/lib/auth';
 import { changesSince, readAt } from '@/lib/commit-changes';
@@ -190,10 +191,16 @@ export function useCommitTranslation(commit: Commit) {
     return {
         bodyRef,
         bodyStyle: { minHeight: bodyHeight },
-        segments: translated ? translated.body_segments : commit.body_segments,
-        previewSegments: translated
-            ? translated.preview_segments
-            : commit.preview_segments,
+        ...(translated
+            ? carryScore(
+                  commit.body_segments,
+                  translated.body_segments,
+                  translated.preview_segments,
+              )
+            : {
+                  segments: commit.body_segments,
+                  previewSegments: commit.preview_segments,
+              }),
         guildMentions: translated
             ? generated?.translation === translation &&
               generated.source !== commit.translation &&

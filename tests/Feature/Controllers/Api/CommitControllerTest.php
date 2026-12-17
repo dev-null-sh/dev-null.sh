@@ -1125,3 +1125,30 @@ it('refuses a board post from a signed request when the guild is paused after va
 
     expect(Commit::query()->where('body', 'Board post')->exists())->toBeFalse();
 });
+
+it('verifies a score the app posts', function (string $lineEnding): void {
+    Queue::fake();
+    $user = User::factory()->create();
+    $keyPair = apiKeyPairFor($user);
+    $body = str_replace("\n", $lineEnding, signedNataNullersBody($keyPair, $user->id));
+
+    $response = signedApiRequest($keyPair, 'POST', route('api-commit.store'), ['body' => $body])->assertCreated();
+
+    $commit = $user->commits()->sole();
+
+    expect($commit->body)->not->toContain("\r")
+        ->and($commit->nata_nullers_verified_at)->not->toBeNull()
+        ->and($response->json('data'))->not->toHaveKey('nata_nullers')
+        ->and($response->json('data'))->not->toHaveKey('nata_nullers_verified_at');
+})->with(['LF' => "\n", 'CRLF' => "\r\n"]);
+
+it('never verifies a score written on the web', function (): void {
+    Queue::fake();
+    $user = User::factory()->create();
+    $keyPair = apiKeyPairFor($user);
+
+    $this->actingAs($user)->post(route('commit.store'), ['body' => signedNataNullersBody($keyPair, $user->id)])
+        ->assertRedirect();
+
+    expect($user->commits()->sole()->nata_nullers_verified_at)->toBeNull();
+});
