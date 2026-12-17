@@ -180,11 +180,13 @@ export function ImagePickerPreviews({
     descriptions,
     onDescribe,
     onRemove,
+    onInsertInline,
 }: {
     images: File[];
     descriptions: string[];
     onDescribe: (index: number, description: string) => void;
     onRemove: (index: number) => void;
+    onInsertInline?: (index: number, alt: string | null) => void;
 }) {
     const id = useId();
     const [describedIndex, setDescribedIndex] = useState<number | null>(null);
@@ -251,7 +253,7 @@ export function ImagePickerPreviews({
 
     return (
         <div className="mt-2">
-            <ul className="flex gap-2" aria-label="Attached images">
+            <ul className="flex gap-2.5" aria-label="Attached images">
                 {urls.map((url, index) => {
                     const isDescribed = Boolean(descriptions[index]?.trim());
 
@@ -303,6 +305,11 @@ export function ImagePickerPreviews({
                                         ? `Edit description of image ${index + 1}`
                                         : `Add description to image ${index + 1}`
                                 }
+                                title={
+                                    isDescribed
+                                        ? 'Edit alt text'
+                                        : 'Add alt text'
+                                }
                                 aria-expanded={editing === index}
                                 aria-controls={`${id}-description`}
                                 className={cn(
@@ -315,6 +322,23 @@ export function ImagePickerPreviews({
                             >
                                 {isDescribed ? 'ALT' : '+ALT'}
                             </button>
+                            {onInsertInline && (
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        onInsertInline(
+                                            index + 1,
+                                            descriptions[index]?.trim() || null,
+                                        )
+                                    }
+                                    aria-label={`Embed image ${index + 1} in the body`}
+                                    title="Embed in body"
+                                    className="absolute top-1 left-1 rounded bg-background/80 px-1 text-[11px] leading-4 font-bold tracking-wide text-foreground backdrop-blur transition hover:bg-background"
+                                    data-test="embed-image-button"
+                                >
+                                    EMBED
+                                </button>
+                            )}
                         </li>
                     );
                 })}

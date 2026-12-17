@@ -8,6 +8,39 @@
 @custom-variant dark (&:is(.dark *));
 @custom-variant in-place (&:is(:root[data-view-transition] *));
 
+/* One eased, theme-colored scrim for every cropped feed image: invisible at the midpoint, then steadily stronger into the feed surface. */
+.feed-image-scrim {
+    height: 50%;
+    background: linear-gradient(
+        to top,
+        var(--background) 0%,
+        color-mix(in oklab, var(--background) 99%, transparent) 1%,
+        color-mix(in oklab, var(--background) 98%, transparent) 2%,
+        color-mix(in oklab, var(--background) 96%, transparent) 4%,
+        color-mix(in oklab, var(--background) 93%, transparent) 6%,
+        color-mix(in oklab, var(--background) 89%, transparent) 9%,
+        color-mix(in oklab, var(--background) 84%, transparent) 12%,
+        color-mix(in oklab, var(--background) 78%, transparent) 16%,
+        color-mix(in oklab, var(--background) 71%, transparent) 20%,
+        color-mix(in oklab, var(--background) 63%, transparent) 25%,
+        color-mix(in oklab, var(--background) 54%, transparent) 30%,
+        color-mix(in oklab, var(--background) 45%, transparent) 35%,
+        color-mix(in oklab, var(--background) 36%, transparent) 40%,
+        color-mix(in oklab, var(--background) 28%, transparent) 45%,
+        color-mix(in oklab, var(--background) 21%, transparent) 50%,
+        color-mix(in oklab, var(--background) 15%, transparent) 55%,
+        color-mix(in oklab, var(--background) 10%, transparent) 60%,
+        color-mix(in oklab, var(--background) 7%, transparent) 65%,
+        color-mix(in oklab, var(--background) 4.5%, transparent) 70%,
+        color-mix(in oklab, var(--background) 2.8%, transparent) 75%,
+        color-mix(in oklab, var(--background) 1.6%, transparent) 80%,
+        color-mix(in oklab, var(--background) 0.8%, transparent) 85%,
+        color-mix(in oklab, var(--background) 0.3%, transparent) 90%,
+        color-mix(in oklab, var(--background) 0.08%, transparent) 95%,
+        transparent 100%
+    );
+}
+
 /* Keep the fingerprint's wrapping, selection and accessible text while revealing its tiny secret. */
 .certificate-hash {
     position: relative;

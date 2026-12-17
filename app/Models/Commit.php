@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\CommitStatus;
 use App\Queries\CommitBuilder;
 use App\Services\CommitBodies;
+use App\Services\FeedBodies;
 use App\Services\Mentions;
 use Carbon\CarbonInterface;
 use Database\Factories\CommitFactory;
@@ -97,9 +98,12 @@ final class Commit extends Model
     public const int MAX_BODY_LENGTH = 4000;
 
     /**
-     * Lists show a longer body folded to its first characters and lines, the rest one click away.
+     * Lists show a longer body folded to its first characters and lines, the rest one click away. A short tail on the
+     * same line completes the preview instead of adding a “Show more” that is barely taller than the text it hides.
      */
     public const int PREVIEW_LENGTH = 280;
+
+    public const int PREVIEW_TAIL_LENGTH = 40;
 
     public const int PREVIEW_LINES = 8;
 
@@ -111,7 +115,7 @@ final class Commit extends Model
     ];
 
     /**
-     * @var array{body_segments: list<array<string, string|null>>, preview_segments: list<array<string, string|null>>|null}|null
+     * @var array{body_segments: list<array<string, mixed>>, preview_segments: list<array<string, mixed>>|null}|null
      */
     private ?array $segments = null;
 
@@ -169,7 +173,18 @@ final class Commit extends Model
             $this->segments = resolve(CommitBodies::class)->segments($this->body);
         }
 
-        return [...parent::toArray(), ...$this->segments, 'is_checking' => $this->isBeingChecked()];
+        // Feed segments depend on the images being loaded, not just the body, so they are never cached with it.
+        $feedSegments = resolve(FeedBodies::class)->segments(
+            $this->body,
+            $this->relationLoaded('images') ? $this->images->all() : null,
+        );
+
+        return [
+            ...parent::toArray(),
+            ...$this->segments,
+            'feed_segments' => $feedSegments,
+            'is_checking' => $this->isBeingChecked(),
+        ];
     }
 
     /**

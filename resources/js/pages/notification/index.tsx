@@ -1072,7 +1072,10 @@ function OwnCommitExcerpt({ segments }: { segments: BodySegment[] }) {
 function QuotedOwnCommit({
     commit,
 }: {
-    commit: Pick<Commit, 'body_segments' | 'deleted_at'> | DeletedCommit | null;
+    commit:
+        | Pick<Commit, 'body_segments' | 'feed_segments' | 'deleted_at'>
+        | DeletedCommit
+        | null;
 }) {
     if (commit === null || isDeleted(commit)) {
         return <QuotedCommit commit={commit} />;
