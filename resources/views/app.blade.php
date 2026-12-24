@@ -135,6 +135,8 @@
             <!-- Fathom - beautiful, simple website analytics -->
             <script src="https://cdn.usefathom.com/script.js" data-site="{{ config('services.fathom.site_id') }}" defer></script>
             <!-- / Fathom -->
+
+            <script defer data-domain="dev-null.sh" data-site="01a2aa60-a50d-78ab-8e85-4bc53ca5111a" src="https://analytics.everfold.app/script.js"></script>
         @endproduction
 
         @viteReactRefresh
