@@ -347,6 +347,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function (): void {
             ->name('api-commit-report.store');
 
         // Commit Pastel...
+        Route::get('commits/{commit}/pasteis', [CommitPastelController::class, 'index'])
+            ->name('api-commit-pastel.index');
         Route::post('commits/{commit}/pasteis', [CommitPastelController::class, 'store'])
             ->middleware('throttle:60,1,pasteis:')
             ->name('api-commit-pastel.store');
