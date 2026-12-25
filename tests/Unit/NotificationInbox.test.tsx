@@ -70,6 +70,7 @@ async function renderInbox(notifications: NotificationGroup[], type = 'all') {
             props: {
                 auth: {
                     user: { id: 'recipient', handle: 'recipient' },
+                    organizations: [],
                     log: {},
                 },
                 errors: {},
