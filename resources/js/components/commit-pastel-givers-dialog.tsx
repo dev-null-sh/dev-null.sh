@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { index } from '@/actions/App/Http/Controllers/CommitPastelController';
+import { PastelBreakdown } from '@/components/pastel-collection';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -29,10 +30,14 @@ type PastelGiver = Pick<User, 'id' | 'name' | 'handle' | 'avatar_url'> & {
 export function CommitPastelGiversDialog({
     commit,
     count,
+    diamond,
+    frosted,
     children,
 }: {
     commit: Pick<Commit, 'id'>;
     count: number;
+    diamond: number;
+    frosted: number;
     children: ReactNode;
 }) {
     const [open, setOpen] = useState(false);
@@ -98,6 +103,13 @@ export function CommitPastelGiversDialog({
                         {count === 1 ? 'pastel' : 'pastéis'}.
                     </DialogDescription>
                 </DialogHeader>
+
+                <PastelBreakdown
+                    total={count}
+                    diamond={diamond}
+                    frosted={frosted}
+                    animated={open}
+                />
 
                 <ul data-test="pastel-givers" className="-mx-2">
                     {givers.map((giver) => (

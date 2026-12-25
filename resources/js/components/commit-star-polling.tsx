@@ -18,10 +18,16 @@ import type { Commit } from '@/types';
 
 type StarState = Pick<Commit, 'id' | 'stars_count' | 'starred'>;
 
-type CardState = StarState & {
-    pasteis_count: number;
-    replies_count: number;
-};
+const pastelCounts = [
+    'pasteis_count',
+    'pasteis_diamond_count',
+    'pasteis_frosted_count',
+] as const;
+
+type CardState = StarState &
+    Record<(typeof pastelCounts)[number], number> & {
+        replies_count: number;
+    };
 
 type Subscription = {
     id: string;
@@ -189,17 +195,16 @@ export function CommitStarPolling({ children }: { children: ReactNode }) {
 
             // Pastéis are only ever given, so an older read can never lower what an award just raised.
             states.forEach((state) => {
-                counts.set(
-                    commitStateKey('pasteis_count', state.id),
-                    Math.max(
-                        state.pasteis_count,
-                        Number(
-                            sharedValue(
-                                commitStateKey('pasteis_count', state.id),
-                            ) ?? 0,
+                for (const field of pastelCounts) {
+                    const key = commitStateKey(field, state.id);
+                    counts.set(
+                        key,
+                        Math.max(
+                            state[field] ?? 0,
+                            Number(sharedValue(key) ?? 0),
                         ),
-                    ),
-                );
+                    );
+                }
 
                 if (
                     versions.get(state.id) ===

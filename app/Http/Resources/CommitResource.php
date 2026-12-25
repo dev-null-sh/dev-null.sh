@@ -98,6 +98,8 @@ final class CommitResource extends JsonResource
             'starred' => $this->whenHas('starred'),
             'joined_guild' => $this->whenHas('joined_guild'),
             'pasteis_count' => $this->pasteis_count,
+            'pasteis_diamond_count' => $this->pasteis_diamond_count,
+            'pasteis_frosted_count' => $this->pasteis_frosted_count,
             'deleted_at' => null,
             'parent' => $this->whenLoaded('parent', fn (Commit $parent): self => self::make($parent)),
             'quoted_commit_id' => $this->quoted_commit_id,
