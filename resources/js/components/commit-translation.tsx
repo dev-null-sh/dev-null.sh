@@ -7,7 +7,28 @@ import { useCommitNotFound } from '@/hooks/use-deleted-resources';
 import { signIn } from '@/lib/auth';
 import { changesSince, readAt } from '@/lib/commit-changes';
 import { coalesce, commitChannel, listen } from '@/lib/realtime';
-import type { Commit, CommitTranslation } from '@/types';
+import type { BodySegment, Commit, CommitTranslation } from '@/types';
+
+/**
+ * The segments actually drawn in the place a collapsed body occupies, so callers can hide only the images already
+ * visible there. Feed segments win, then the folded excerpt, then the whole body.
+ */
+export function shownCommitSegments(
+    commit: Commit,
+    translated: CommitTranslation['translated'],
+): BodySegment[] {
+    if (translated) {
+        return (
+            translated.feed_segments ??
+            translated.preview_segments ??
+            translated.body_segments
+        );
+    }
+
+    return (
+        commit.feed_segments ?? commit.preview_segments ?? commit.body_segments
+    );
+}
 
 export function useCommitTranslation(commit: Commit) {
     const { auth, now: serverNow } = usePage().props;
@@ -191,9 +212,15 @@ export function useCommitTranslation(commit: Commit) {
         bodyRef,
         bodyStyle: { minHeight: bodyHeight },
         segments: translated ? translated.body_segments : commit.body_segments,
-        previewSegments: translated
-            ? translated.preview_segments
-            : commit.preview_segments,
+        previewSegments:
+            (translated
+                ? translated.preview_segments
+                : commit.preview_segments) ?? null,
+        feedSegments:
+            (translated ? translated.feed_segments : commit.feed_segments) ??
+            null,
+        // What FoldedCommitBody renders, so callers can hide only the images that are already visible inline.
+        shownSegments: shownCommitSegments(commit, translated || null),
         guildMentions: translated
             ? generated?.translation === translation &&
               generated.source !== commit.translation &&

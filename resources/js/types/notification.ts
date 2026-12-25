@@ -69,7 +69,10 @@ export type Notification =
           subject_id: null;
           commit: Omit<Commit, 'author' | 'quoted_commit'> & {
               quoted_commit?:
-                  | Pick<Commit, 'id' | 'body_segments' | 'deleted_at'>
+                  | Pick<
+                        Commit,
+                        'id' | 'body_segments' | 'feed_segments' | 'deleted_at'
+                    >
                   | DeletedCommit
                   | null;
           };

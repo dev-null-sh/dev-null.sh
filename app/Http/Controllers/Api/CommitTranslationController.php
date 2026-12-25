@@ -34,6 +34,12 @@ final readonly class CommitTranslationController
                 ->header('Cache-Control', 'no-store, private');
         }
 
+        if ($commit->imagesAreVisibleTo($request->user())) {
+            $commit->loadMissing('images');
+        } else {
+            $commit->unsetRelation('images');
+        }
+
         return response()->json(ShownGuildMentions::of(['translation' => $translations->display($commit, $request->string('language')->value(), includePending: true)], $request->user()))
             ->header('Cache-Control', 'no-store, private');
     }
