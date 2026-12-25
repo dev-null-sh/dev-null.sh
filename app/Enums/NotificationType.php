@@ -7,6 +7,7 @@ namespace App\Enums;
 enum NotificationType: string
 {
     case Followed = 'followed';
+    case LiveStarted = 'live_started';
     case Replied = 'replied';
     case Mentioned = 'mentioned';
     case Approved = 'approved';

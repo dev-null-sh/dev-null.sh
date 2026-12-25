@@ -7,7 +7,12 @@ import {
 import { readStorage, writeStorage } from '@/lib/storage';
 import type { ConversationSummary } from '@/types';
 
-export type RemoteAlertChannel = 'notifications' | 'sound' | 'offsite';
+export type RemoteAlertChannel =
+    | 'notifications'
+    | 'sound'
+    | 'message-sound'
+    | 'live-sound'
+    | 'offsite';
 
 export const REMOTE_SOUNDS = {
     msn: { label: 'MSN Messenger', source: '/sounds/remote.mp3' },
@@ -21,10 +26,16 @@ const listeners = new Set<() => void>();
 const preferenceKey = (userId: string, channel: RemoteAlertChannel) =>
     `remote-alerts:${userId}:${channel}`;
 
-export function remoteSound(userId: string): RemoteSound {
-    const saved = readStorage(`remote-sound:${userId}`);
+function savedSound(key: string, fallback: RemoteSound): RemoteSound {
+    const saved = readStorage(key);
 
-    return Object.hasOwn(REMOTE_SOUNDS, saved) ? (saved as RemoteSound) : 'msn';
+    return Object.hasOwn(REMOTE_SOUNDS, saved)
+        ? (saved as RemoteSound)
+        : fallback;
+}
+
+export function remoteSound(userId: string): RemoteSound {
+    return savedSound(`remote-sound:${userId}`, 'msn');
 }
 
 export function setRemoteSound(userId: string, sound: RemoteSound): boolean {
@@ -32,6 +43,27 @@ export function setRemoteSound(userId: string, sound: RemoteSound): boolean {
     listeners.forEach((listener) => listener());
 
     return readStorage(`remote-sound:${userId}`) === sound;
+}
+
+export function liveNotificationSound(userId: string): RemoteSound {
+    return savedSound(`live-notification-sound:${userId}`, remoteSound(userId));
+}
+
+export function liveNotificationSoundChosen(userId: string): boolean {
+    return Object.hasOwn(
+        REMOTE_SOUNDS,
+        readStorage(`live-notification-sound:${userId}`),
+    );
+}
+
+export function setLiveNotificationSound(
+    userId: string,
+    sound: RemoteSound,
+): boolean {
+    writeStorage(`live-notification-sound:${userId}`, sound);
+    listeners.forEach((listener) => listener());
+
+    return readStorage(`live-notification-sound:${userId}`) === sound;
 }
 
 export function remoteSoundSource(sound: RemoteSound): string {
@@ -44,10 +76,22 @@ export function remoteAlertsEnabled(
 ): boolean {
     if (channel === 'offsite') return remotePushOptedIn(userId);
 
-    return (
-        (readStorage(preferenceKey(userId, channel)) ||
-            readStorage(`remote-alerts:${userId}`)) !== 'off'
-    );
+    const isSoundChild =
+        channel === 'message-sound' || channel === 'live-sound';
+
+    if (isSoundChild && !remoteAlertsEnabled(userId, 'sound')) {
+        return false;
+    }
+
+    const saved = readStorage(preferenceKey(userId, channel));
+
+    if (channel === 'live-sound' && saved !== 'on' && saved !== 'off') {
+        return remoteAlertsEnabled(userId, 'message-sound');
+    }
+
+    return isSoundChild
+        ? saved !== 'off'
+        : (saved || readStorage(`remote-alerts:${userId}`)) !== 'off';
 }
 
 export function remoteNotificationsSupported(): boolean {
@@ -116,7 +160,7 @@ let pingedAt = 0;
  */
 export function playPing(userId: string): void {
     if (
-        !remoteAlertsEnabled(userId, 'sound') ||
+        !remoteAlertsEnabled(userId, 'message-sound') ||
         Date.now() - pingedAt < 2_000
     ) {
         return;
@@ -275,7 +319,7 @@ export function createRemoteAlerts(
                 const showBanner =
                     remoteAlertsEnabled(userId, 'offsite') &&
                     remoteNotificationsAllowed();
-                const playSound = remoteAlertsEnabled(userId, 'sound');
+                const playSound = remoteAlertsEnabled(userId, 'message-sound');
 
                 if (incoming === undefined) {
                     return;
