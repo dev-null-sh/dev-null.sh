@@ -19,6 +19,19 @@ export function hasModKey(event: { metaKey: boolean; ctrlKey: boolean }) {
     return event.metaKey || event.ctrlKey;
 }
 
+/**
+ * A click with a modifier held, which leaves a link to the browser (a new tab or window, a download) instead of following
+ * it in place.
+ */
+export function isModifiedClick(event: {
+    metaKey: boolean;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+}): boolean {
+    return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+}
+
 const subscribe = () => () => {};
 
 /**

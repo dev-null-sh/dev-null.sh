@@ -6,12 +6,17 @@ namespace App\Services\LivePlatforms;
 
 use App\Contracts\Services\LivePlatformDriver;
 use App\Dto\LiveStream;
+use App\Enums\LivePlatform;
 use App\Services\EmbedProviders\YouTube as YouTubeEmbeds;
+use App\Services\Embeds;
 use Uri\WhatWg\Url;
 
 final readonly class YouTube implements LivePlatformDriver
 {
-    public function __construct(private YouTubeEmbeds $embeds)
+    /**
+     * The link is read with the platform's embed even when embeds are turned off, but only plays inline through them.
+     */
+    public function __construct(private YouTubeEmbeds $embeds, private Embeds $players)
     {
         //
     }
@@ -29,7 +34,9 @@ final readonly class YouTube implements LivePlatformDriver
     {
         $videoId = $this->videoId($url);
 
-        return new LiveStream("https://www.youtube.com/watch?v={$videoId}", "https://i.ytimg.com/vi/{$videoId}/hqdefault_live.jpg");
+        $link = "https://www.youtube.com/watch?v={$videoId}";
+
+        return new LiveStream(LivePlatform::YouTube, $link, "https://i.ytimg.com/vi/{$videoId}/hqdefault_live.jpg", $this->players->for($link));
     }
 
     /**

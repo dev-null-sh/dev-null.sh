@@ -1,5 +1,5 @@
 import { Radio, RadioOff } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { endStream, GoLiveDialog } from '@/components/go-live-dialog';
 import { Button } from '@/components/ui/button';
 import { useLiveStream } from '@/hooks/use-live-stream';
@@ -16,11 +16,14 @@ export function ProfileLiveButton({
     const [isGoingLive, setIsGoingLive] = useState(false);
     const stream = useLiveStream(user);
     const [isEnding, setIsEnding] = useState(false);
+    // Either button, so focus comes back to whichever one stands there once the dialog closes.
+    const button = useRef<HTMLButtonElement>(null);
 
     return (
         <>
             {stream ? (
                 <Button
+                    ref={button}
                     type="button"
                     variant="outline"
                     size="icon"
@@ -40,6 +43,7 @@ export function ProfileLiveButton({
                 </Button>
             ) : (
                 <Button
+                    ref={button}
                     type="button"
                     variant="outline"
                     size="icon"
@@ -53,7 +57,11 @@ export function ProfileLiveButton({
                 </Button>
             )}
 
-            <GoLiveDialog open={isGoingLive} onOpenChange={setIsGoingLive} />
+            <GoLiveDialog
+                open={isGoingLive}
+                onOpenChange={setIsGoingLive}
+                returnFocus={() => [button.current]}
+            />
         </>
     );
 }

@@ -24,6 +24,7 @@ use App\Queries\JoinedGuildsQuery;
 use App\Queries\LiveFollowingQuery;
 use App\Queries\NotificationGroupsQuery;
 use App\Queries\SuggestedUsersQuery;
+use App\Services\CommitBodies;
 use App\Services\CommitTranslations;
 use App\Services\Features;
 use Carbon\CarbonInterface;
@@ -31,6 +32,7 @@ use Closure;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\LiveProp;
 use Inertia\Middleware;
@@ -108,15 +110,29 @@ final class HandleInertiaRequests extends Middleware
             : $value;
 
         // Kept across pages until the first stream it lists runs out at most, so a stream extended meanwhile is read again.
+        // Everyone the Orbit Rail has room for, each with their latest commit to say what they are up to.
         $liveFollowing = $user instanceof User && $hasAside
-            ? Inertia::once(function () use (&$liveFollowing, $user): array {
-                $following = resolve(LiveFollowingQuery::class)->get($user);
+            ? Inertia::once(function () use (&$liveFollowing, $user, $request): array {
+                $query = resolve(LiveFollowingQuery::class);
+                // The rail reading the prop again names who it keeps showing, so they are read again whoever now ends sooner.
+                $kept = array_slice(array_values(array_filter(explode(',', mb_strtolower((string) $request->header('X-Live-Following-Kept'))), Str::isUuid(...))), 0, 24);
+                $following = $query->get($user, limit: 24, kept: $kept);
                 $liveFollowing?->until($following->reduce(
                     fn (CarbonInterface $until, User $followed): CarbonInterface => $followed->live_ends_at?->min($until) ?? $until,
                     now()->addMinute(),
                 ));
+                $bodies = resolve(CommitBodies::class);
+                $commits = $query->latestCommits($following)->map(fn (Commit $commit): array => [
+                    'id' => $commit->id,
+                    'body' => $bodies->excerpt($commit->body) ?? $commit->body,
+                    'created_at' => $commit->created_at->toJSON(),
+                ]);
+                $shown = ShownStreams::users($following);
 
-                return ShownStreams::users($following);
+                return $following->values()->map(fn (User $followed, int $index): array => [
+                    ...$shown[$index],
+                    'latest_commit' => $commits->get($followed->id),
+                ])->all();
             })->live(UserUpdate::Live->value, new PrivateChannel($user))
             : null;
 

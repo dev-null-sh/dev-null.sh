@@ -7,9 +7,15 @@ use App\Actions\DeleteCommit;
 use App\Actions\DeleteUser;
 use App\Actions\UpdateCommitHotScores;
 use App\Dto\ThreadEngagement;
+use App\Enums\UserUpdate;
+use App\Events\UsersUpdated;
 use App\Models\Commit;
+use App\Models\Guild;
+use App\Models\User;
 use App\Services\TheAlgorithm;
+use Database\Factories\CommitFactory;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Event;
 
 it('restores a commit within its undo window', function (): void {
     $commit = Commit::factory()->create();
@@ -79,3 +85,23 @@ it('restores the thread score when a deleted reply returns', function (): void {
     expect($commit->fresh()->hot_score)
         ->toEqualWithDelta(resolve(TheAlgorithm::class)->score($commit->created_at, new ThreadEngagement(stargazers: 0, quoters: 0, repliers: 1, repliersAnsweredByAuthor: 0)), 1e-9);
 });
+
+it('has the followers of a live author read the restored latest commit on their rail again', function (bool $isLive, Closure $state, bool $isTold): void {
+    $author = $isLive ? User::factory()->live()->create() : User::factory()->create();
+    $followers = User::factory()->count(2)->create()->each(fn (User $follower) => $follower->following()->attach($author));
+    $deleted = resolve(DeleteCommit::class)->handle($state(Commit::factory()->for($author))->create());
+    Event::fake([UsersUpdated::class]);
+
+    resolve(CreateCommitRestoration::class)->handle($deleted);
+
+    $told = Event::dispatched(UsersUpdated::class, fn (UsersUpdated $event): bool => $event->update === UserUpdate::Live)
+        ->flatMap(fn (array $event): array => $event[0]->userIds)->all();
+
+    expect($told)->toEqualCanonicalizing($isTold ? $followers->modelKeys() : []);
+})->with([
+    'live and approved' => [true, fn (CommitFactory $commit): CommitFactory => $commit, true],
+    'not live' => [false, fn (CommitFactory $commit): CommitFactory => $commit, false],
+    'live but never approved' => [true, fn (CommitFactory $commit): CommitFactory => $commit->pending(), false],
+    'a reply, which the rail never shows' => [true, fn (CommitFactory $commit): CommitFactory => $commit->for(Commit::factory(), 'parent'), false],
+    'on a guild board, which the rail never shows' => [true, fn (CommitFactory $commit): CommitFactory => $commit->for(Guild::factory()), false],
+]);

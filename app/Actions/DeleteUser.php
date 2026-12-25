@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Dto\LiveStream;
 use App\Enums\CommitUpdate;
 use App\Enums\ConversationKind;
 use App\Enums\UserUpdate;
 use App\Events\CommitsUpdated;
+use App\Events\ProfilesUpdated;
 use App\Events\UsersUpdated;
 use App\Models\Commit;
 use App\Models\CommitImage;
@@ -51,7 +53,7 @@ final readonly class DeleteUser
     public function handle(User $user): void
     {
         DB::transaction(function () use ($user): void {
-            User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             $this->updateCommitHotScores->handle($this->engagedCommitIds($user));
 
@@ -114,6 +116,12 @@ final readonly class DeleteUser
             event(new UsersUpdated($guildMembers, UserUpdate::Guilds));
             event(new UsersUpdated($guildMembers, UserUpdate::Relationships));
             event(new UsersUpdated(resolve(AdminsQuery::class)->ids(), UserUpdate::Moderation));
+
+            // Wherever they still show as live, as on their followers' Orbit Rails, the stream ends with them.
+            // As locked: the user handed in may have been read before they went live.
+            if ($locked->liveStream() instanceof LiveStream) {
+                event(new ProfilesUpdated([$user->id], changesLive: true));
+            }
 
             foreach ($translationKeys as $key) {
                 Cache::forget($key);

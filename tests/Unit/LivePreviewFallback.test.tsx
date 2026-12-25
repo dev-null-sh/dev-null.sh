@@ -92,6 +92,8 @@ test('a hover card opened before its preview answers shows no stream it was hand
         person({
             url: 'https://twitch.tv/streamer',
             thumbnail_url: 'thumbnail',
+            platform: 'twitch',
+            embed: null,
         }),
     );
 
@@ -99,9 +101,11 @@ test('a hover card opened before its preview answers shows no stream it was hand
 });
 
 test('a hover card opened before its preview answers shows a stream it was handed with its end, until then', () => {
-    const live = {
+    const live: LiveStream = {
         url: 'https://twitch.tv/streamer',
         thumbnail_url: 'thumbnail',
+        platform: 'twitch',
+        embed: null,
         ends_at: new Date(Date.now() + 3_600_000).toISOString(),
     };
 

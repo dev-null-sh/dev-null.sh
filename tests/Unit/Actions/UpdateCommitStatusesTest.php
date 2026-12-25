@@ -6,13 +6,18 @@ use App\Actions\CreateTomFriendship;
 use App\Actions\UpdateCommitStatuses;
 use App\Dto\ThreadEngagement;
 use App\Enums\CommitStatus;
+use App\Enums\UserUpdate;
+use App\Events\UsersUpdated;
 use App\Jobs\CheckUserLevel;
 use App\Jobs\ReplyAsTom;
 use App\Models\Commit;
+use App\Models\Guild;
 use App\Models\Headline;
 use App\Models\User;
 use App\Services\TheAlgorithm;
+use Database\Factories\CommitFactory;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 
 it('may approve many commits', function (): void {
@@ -142,3 +147,25 @@ it('lifts the quoted thread when a quote is approved', function (): void {
     expect($commit->fresh()->hot_score)
         ->toEqualWithDelta(resolve(TheAlgorithm::class)->score($commit->created_at, new ThreadEngagement(stargazers: 0, quoters: 1, repliers: 0, repliersAnsweredByAuthor: 0)), 1e-9);
 });
+
+it('has the followers of a live author read their latest commit on their rail again once moderation shows or hides it', function (Closure $state, CommitStatus $status, bool $isTold): void {
+    $author = User::factory()->live()->create();
+    $followers = User::factory()->count(2)->create()->each(fn (User $follower) => $follower->following()->attach($author));
+    $offline = User::factory()->create();
+    $offline->followers()->attach(User::factory()->create());
+    $commits = [$state(Commit::factory()->for($author))->create(), $state(Commit::factory()->for($offline))->create()];
+    Event::fake([UsersUpdated::class]);
+
+    resolve(UpdateCommitStatuses::class)->handle(array_map(fn (Commit $commit): string => $commit->id, $commits), $status);
+
+    $told = Event::dispatched(UsersUpdated::class, fn (UsersUpdated $event): bool => $event->update === UserUpdate::Live)
+        ->flatMap(fn (array $event): array => $event[0]->userIds)->all();
+
+    expect($told)->toEqualCanonicalizing($isTold ? $followers->modelKeys() : []);
+})->with([
+    'approved' => [fn (CommitFactory $commit): CommitFactory => $commit->pending(), CommitStatus::Approved, true],
+    'hidden after approval' => [fn (CommitFactory $commit): CommitFactory => $commit, CommitStatus::Rejected, true],
+    'rejected before anyone saw it' => [fn (CommitFactory $commit): CommitFactory => $commit->pending(), CommitStatus::Rejected, false],
+    'an approved reply, which the rail never shows' => [fn (CommitFactory $commit): CommitFactory => $commit->pending()->for(Commit::factory(), 'parent'), CommitStatus::Approved, false],
+    'an approved guild board commit, which the rail never shows' => [fn (CommitFactory $commit): CommitFactory => $commit->pending()->for(Guild::factory()), CommitStatus::Approved, false],
+]);

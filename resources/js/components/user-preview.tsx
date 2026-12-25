@@ -25,7 +25,7 @@ import { useLiveStream } from '@/hooks/use-live-stream';
 import { signIn } from '@/lib/auth';
 import { exactCountTitle, formatCount } from '@/lib/numbers';
 import { toastWhenThrottled } from '@/lib/throttle';
-import { cn, laneColor } from '@/lib/utils';
+import { laneColor } from '@/lib/utils';
 import { preview } from '@/routes/mention';
 import { show } from '@/routes/user';
 import { show as userPreview } from '@/routes/user-preview';
@@ -430,20 +430,27 @@ function UserPreviewContent({
     return (
         <div style={{ '--lane': lane } as CSSProperties}>
             <div className="flex items-start justify-between gap-3">
-                <Link
-                    href={show(user)}
-                    prefetch
-                    className="relative rounded-full"
-                >
-                    <UserAvatar
-                        user={user}
-                        className={cn(
-                            'size-14 text-lg ring-2 ring-(--lane) ring-offset-2 ring-offset-popover',
-                            { 'ring-red-600': stream },
-                        )}
-                    />
-                    {stream && <LiveAvatarMarker className="ring-popover" />}
-                </Link>
+                {stream ? (
+                    // The live ring takes the space the lane ring's offset leaves around a still avatar.
+                    <Link
+                        href={show(user)}
+                        prefetch
+                        className="relative -m-1 flex rounded-full p-1"
+                    >
+                        <UserAvatar user={user} className="size-14 text-lg" />
+                        <LiveAvatarMarker
+                            laneColor={lane}
+                            className="ring-popover"
+                        />
+                    </Link>
+                ) : (
+                    <Link href={show(user)} prefetch className="rounded-full">
+                        <UserAvatar
+                            user={user}
+                            className="size-14 text-lg ring-2 ring-(--lane) ring-offset-2 ring-offset-popover"
+                        />
+                    </Link>
+                )}
 
                 {!isCurrentUser &&
                     (data ? (

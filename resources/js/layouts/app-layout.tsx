@@ -1,5 +1,5 @@
 import { Head, usePage, usePoll } from '@inertiajs/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppAside } from '@/components/app-aside';
 import {
     AppNav,
@@ -63,7 +63,26 @@ export default function AppLayout({ children }: AppLayoutProps) {
     );
     const [isGoingLive, setIsGoingLive] = useState(false);
     const showShortcuts = useCallback(() => setIsShowingShortcuts(true), []);
-    const openSearch = useCallback(() => setIsSearching(true), []);
+    // Go live opens from the search, which has closed by then, so focus goes back to where it was before the search,
+    // or to the page once that has gone, as when it was in a card the search closed by taking focus. Opening the search
+    // again while it or Go live is open keeps where it was before.
+    const searchOpener = useRef<HTMLElement | null>(null);
+    // Read through a ref, so the shortcut listener holding `openSearch` stays subscribed, and a pending `g` with it.
+    const isSearchOrGoLiveOpen = useRef(false);
+    const main = useRef<HTMLElement>(null);
+    useEffect(() => {
+        isSearchOrGoLiveOpen.current = isSearching || isGoingLive;
+    }, [isSearching, isGoingLive]);
+    const openSearch = useCallback(() => {
+        if (!isSearchOrGoLiveOpen.current) {
+            searchOpener.current =
+                document.activeElement instanceof HTMLElement
+                    ? document.activeElement
+                    : null;
+        }
+
+        setIsSearching(true);
+    }, []);
     const isGuest = auth.user === null;
     const isMessages = component.startsWith('conversation/');
     const hasComposer = component === 'log/show' && !isGuest;
@@ -143,9 +162,11 @@ export default function AppLayout({ children }: AppLayoutProps) {
                 </div>
 
                 <main
+                    ref={main}
                     data-main
                     className={cn(
-                        'min-w-0 flex-1 bg-card pb-40 md:max-w-[620px] md:border-x md:pb-0 lg:max-w-[calc(876px-var(--sidebar-width))]',
+                        // Focus only lands on it when what it stands in for has gone, with nothing to ring.
+                        'min-w-0 flex-1 bg-card pb-40 outline-none md:max-w-[620px] md:border-x md:pb-0 lg:max-w-[calc(876px-var(--sidebar-width))]',
                         {
                             'pb-20 md:max-w-[940px] lg:max-w-[calc(1196px-var(--sidebar-width))]':
                                 isMessages,
@@ -211,6 +232,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                     <GoLiveDialog
                         open={isGoingLive}
                         onOpenChange={setIsGoingLive}
+                        returnFocus={() => [searchOpener.current, main.current]}
                     />
                 )}
 

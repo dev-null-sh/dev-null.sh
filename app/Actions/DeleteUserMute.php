@@ -17,5 +17,7 @@ final readonly class DeleteUserMute
         event(new UsersUpdated([$user->id], UserUpdate::Notifications));
         event(new UsersUpdated([$user->id], UserUpdate::Account));
         event(new UsersUpdated([$user->id], UserUpdate::Relationships));
+        // Who is live is read again: a live person unmuted joins the Orbit Rail, or shows their latest commit again there.
+        event(new UsersUpdated([$user->id], UserUpdate::Live));
     }
 }
