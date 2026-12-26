@@ -39,6 +39,11 @@ final readonly class CreateCommitPastel
 
             $recipientCommit->increment('pasteis_count');
             User::query()->whereKey($commit->user_id)->increment('pasteis_received');
+            DB::table('commit_pasteis')->upsert(
+                ['commit_id' => $commit->id, 'user_id' => $sender->id, 'count' => 1, 'created_at' => now(), 'updated_at' => now()],
+                ['commit_id', 'user_id'],
+                ['count' => DB::raw('commit_pasteis.count + 1'), 'updated_at' => now()],
+            );
 
             // The count is everyone's to see, and the giver's other devices learn what they have left to give.
             if ($recipientCommit->status === CommitStatus::Approved) {

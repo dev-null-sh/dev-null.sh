@@ -243,7 +243,7 @@ final readonly class CreateUserActivityGraph
 
         $channels = array_map(
             function (float $value): string {
-                $value = max(0.0, min(1.0, $value));
+                $value = clamp($value, 0.0, 1.0);
                 $encoded = $value <= 0.0031308 ? $value * 12.92 : 1.055 * $value ** (1 / 2.4) - 0.055;
 
                 return mb_str_pad(dechex((int) round($encoded * 255)), 2, '0', STR_PAD_LEFT);

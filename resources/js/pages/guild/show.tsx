@@ -6,6 +6,7 @@ import { show as showCommit } from '@/actions/App/Http/Controllers/CommitControl
 import { update as updatePin } from '@/actions/App/Http/Controllers/GuildCommitPinController';
 import { show } from '@/actions/App/Http/Controllers/GuildController';
 import { update as updateRead } from '@/actions/App/Http/Controllers/GuildReadController';
+import { show as showProfile } from '@/actions/App/Http/Controllers/UserController';
 import { CommitCard } from '@/components/commit-card';
 import { CommitComposer } from '@/components/commit-composer';
 import { EmptyFeed } from '@/components/commit-feed';
@@ -23,6 +24,7 @@ import {
 } from '@/components/guild-preferences';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { UserAvatar } from '@/components/user-avatar';
 import { WordmarkText } from '@/components/wordmark-text';
 import AppLayout from '@/layouts/app-layout';
 import { firstReadCommit } from '@/lib/guild-read-marker';
@@ -34,6 +36,7 @@ export default function Show({
     readFrom,
     guild,
     canModerate,
+    moderator,
     pinnedCommit,
     commits,
     page,
@@ -43,6 +46,11 @@ export default function Show({
     readFrom: string | null;
     guild: Guild;
     canModerate: boolean;
+    moderator: {
+        handle: string;
+        name: string;
+        avatar_url: string | null;
+    } | null;
     pinnedCommit: Commit | null;
     commits: Commit[];
     page: number;
@@ -227,6 +235,23 @@ export default function Show({
                 <p className="mt-4 text-[15px] leading-relaxed wrap-anywhere whitespace-pre-wrap">
                     <WordmarkText>{guild.description}</WordmarkText>
                 </p>
+                {moderator && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                        <span>Moderators</span>
+                        <Link
+                            href={showProfile(moderator.handle)}
+                            prefetch
+                            className="flex items-center gap-1.5 text-foreground hover:underline"
+                        >
+                            <UserAvatar
+                                user={moderator}
+                                className="size-5"
+                                pixels={40}
+                            />
+                            @{moderator.handle}
+                        </Link>
+                    </div>
+                )}
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                     {!canModerate && <GuildReportButton guild={guild} />}
                     {auth.isAdmin && !guild.is_paused && (

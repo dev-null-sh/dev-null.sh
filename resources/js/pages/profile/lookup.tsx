@@ -7,6 +7,7 @@ import { GitHubIcon } from '@/components/github-icon';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
 import AppLayout from '@/layouts/app-layout';
+import { backgroundPollOptions } from '@/lib/background-poll';
 import { home, login } from '@/routes';
 import { index as searchProfiles } from '@/routes/search';
 
@@ -93,7 +94,7 @@ function MemberLookup({ handle, lookup }: { handle: string; lookup: Lookup }) {
     const [previousStatus, setPreviousStatus] = useState(lookup.status);
     const { start, stop } = usePoll(
         2_000,
-        { only: ['lookup'] },
+        backgroundPollOptions({ only: ['lookup'] }),
         { autoStart: false },
     );
 

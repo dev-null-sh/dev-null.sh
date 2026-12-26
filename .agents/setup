@@ -64,6 +64,7 @@ if ((${#missing[@]})); then
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
 fi
 # Use the same PHP CLI configuration in setup, later shells, and supervised services.
+sudo update-alternatives --set php /usr/bin/php8.5
 printf 'memory_limit=-1\nzend.assertions=1\n' |
     sudo tee /etc/php/8.5/cli/conf.d/99-orb.ini >/dev/null
 

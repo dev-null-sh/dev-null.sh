@@ -29,6 +29,7 @@ import { useClipboard } from '@/hooks/use-clipboard';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { useIsListening } from '@/hooks/use-realtime';
 import { useUser } from '@/hooks/use-user';
+import { backgroundPollOptions } from '@/lib/background-poll';
 import { useKeyLabels } from '@/lib/keyboard';
 import { formatCount } from '@/lib/numbers';
 import { userChannel } from '@/lib/realtime';
@@ -607,7 +608,7 @@ export default function Show({
     );
     const { start, stop } = usePoll(
         1500,
-        { only: ['githubImport'] },
+        backgroundPollOptions({ only: ['githubImport'] }),
         { autoStart: false },
     );
 

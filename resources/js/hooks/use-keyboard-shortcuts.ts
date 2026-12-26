@@ -5,6 +5,7 @@ import LogController from '@/actions/App/Http/Controllers/LogController';
 import NotificationController from '@/actions/App/Http/Controllers/NotificationController';
 import StarredCommitController from '@/actions/App/Http/Controllers/StarredCommitController';
 import { signIn } from '@/lib/auth';
+import { commitActionScope } from '@/lib/commit-shortcuts';
 import { hasModKey } from '@/lib/keyboard';
 import { show } from '@/routes/user';
 import { edit } from '@/routes/user-profile';
@@ -51,11 +52,12 @@ export function focusCommit(commit: HTMLElement): void {
  * A deleted commit's actions are inert, which stops pointers and focus but not a scripted click.
  */
 function focusedCommitAction(key: string): HTMLButtonElement | null {
-    const action = document.activeElement
-        ?.closest('[data-reply], [data-commit]')
-        ?.querySelector<HTMLButtonElement>(
-            `button[aria-keyshortcuts="${CSS.escape(key)}"]`,
-        );
+    const action = commitActionScope(
+        document.activeElement,
+        document,
+    )?.querySelector<HTMLButtonElement>(
+        `button[aria-keyshortcuts="${CSS.escape(key)}"]`,
+    );
 
     return action && !action.closest('[inert]') ? action : null;
 }
@@ -95,6 +97,8 @@ export function useKeyboardShortcuts(
             user === null || log === null
                 ? {
                       l: signIn,
+                      f: signIn,
+                      a: signIn,
                       e: signIn,
                       p: signIn,
                       s: signIn,
@@ -103,6 +107,8 @@ export function useKeyboardShortcuts(
                   }
                 : {
                       l: () => router.visit(LogController.show(log)),
+                      f: () => router.visit(LogController.show('following')),
+                      a: () => router.visit(LogController.show('latest')),
                       e: () => router.visit(LogController.show('trending')),
                       p: () => router.visit(show(user)),
                       s: () => router.visit(edit()),
