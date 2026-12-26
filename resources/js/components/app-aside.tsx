@@ -122,22 +122,32 @@ export function AppAside({
                         Changelog
                     </Link>
                 </div>
-                <nav aria-label="Legal" className="flex gap-2.5">
-                    <Link
-                        href={TermsController.show()}
-                        prefetch
+                <div className="flex gap-2.5">
+                    <nav aria-label="Legal" className="flex gap-2.5">
+                        <Link
+                            href={TermsController.show()}
+                            prefetch
+                            className="transition-colors hover:text-foreground"
+                        >
+                            Terms
+                        </Link>
+                        <Link
+                            href={PrivacyController.show()}
+                            prefetch
+                            className="transition-colors hover:text-foreground"
+                        >
+                            Privacy
+                        </Link>
+                    </nav>
+                    <a
+                        href="https://status.everfold.app/@dev-null"
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className="transition-colors hover:text-foreground"
                     >
-                        Terms
-                    </Link>
-                    <Link
-                        href={PrivacyController.show()}
-                        prefetch
-                        className="transition-colors hover:text-foreground"
-                    >
-                        Privacy
-                    </Link>
-                </nav>
+                        Status
+                    </a>
+                </div>
             </div>
 
             <button
