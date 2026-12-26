@@ -1,12 +1,12 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { test } from 'vite-plus/test';
 import { LiveStreamCard } from '../../resources/js/components/live-stream-card';
 
 const user = { name: 'Octocat' };
 
-void test('a stream on /dev/null plays right in the card', () => {
+test('a stream on /dev/null plays right in the card', () => {
     const html = renderToStaticMarkup(
         <LiveStreamCard
             user={user}
@@ -28,7 +28,7 @@ void test('a stream on /dev/null plays right in the card', () => {
     assert.doesNotMatch(html, /live-stream-watch/);
 });
 
-void test('a YouTube stream sends the viewer to YouTube', () => {
+test('a YouTube stream sends the viewer to YouTube', () => {
     const html = renderToStaticMarkup(
         <LiveStreamCard
             user={user}
@@ -46,7 +46,7 @@ void test('a YouTube stream sends the viewer to YouTube', () => {
     assert.match(html, /data-test="live-stream-watch"/);
 });
 
-void test('a Twitch stream sends the viewer to Twitch', () => {
+test('a Twitch stream sends the viewer to Twitch', () => {
     const html = renderToStaticMarkup(
         <LiveStreamCard
             user={user}

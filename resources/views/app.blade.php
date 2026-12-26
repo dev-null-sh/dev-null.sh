@@ -3,6 +3,9 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+        @if (! config('app.service_worker_enabled'))
+            <meta name="service-worker" content="disabled">
+        @endif
         <meta name="description" content="{{ $preview['description'] ?? 'A social network for developers. Sign in with GitHub. Commit messages to the log. Talk with other devs.' }}">
         @if (($appearance ?? 'system') === 'system')
             <meta name="theme-color" content="#f6f7f8" media="(prefers-color-scheme: light)">
@@ -21,9 +24,13 @@
             <meta property="og:url" content="{{ $preview['url'] }}">
             @foreach ($preview['images'] as $image)
                 <meta property="og:image" content="{{ $image['url'] }}">
+@isset($image['type'])
                 <meta property="og:image:type" content="{{ $image['type'] }}">
+@endisset
+@isset($image['width'], $image['height'])
                 <meta property="og:image:width" content="{{ $image['width'] }}">
                 <meta property="og:image:height" content="{{ $image['height'] }}">
+@endisset
                 <meta property="og:image:alt" content="{{ $image['alt'] }}">
             @endforeach
             @isset($preview['publishedAt'])
@@ -128,6 +135,8 @@
             <!-- Fathom - beautiful, simple website analytics -->
             <script src="https://cdn.usefathom.com/script.js" data-site="{{ config('services.fathom.site_id') }}" defer></script>
             <!-- / Fathom -->
+
+            <script defer data-domain="dev-null.sh" data-site="01a2aa60-a50d-78ab-8e85-4bc53ca5111a" src="https://analytics.everfold.app/script.js"></script>
         @endproduction
 
         @viteReactRefresh

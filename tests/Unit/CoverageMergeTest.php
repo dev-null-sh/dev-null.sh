@@ -34,7 +34,7 @@ function coverageShards(array $coveredLines, bool $empty = false, bool $unsorted
     File::put($coveredSource, $empty ? '<?php' : "<?php\nreturn 1;\n");
 
     foreach ($coveredLines as $index => $lines) {
-        $driver = Mockery::mock(Driver::class);
+        $driver = Mockery::mock(Driver::class)->makePartial();
         $driver->shouldReceive('name')->andReturn('fixture');
         $driver->shouldReceive('version')->andReturn('1');
         $driver->shouldReceive('collectsHitCounts')->andReturn(false);

@@ -12,8 +12,9 @@ import { trackAnalyticsEvents } from '@/lib/analytics';
 import { setServerTime } from '@/lib/commit-changes';
 import { trackCommitPhotoPage } from '@/lib/commit-photo';
 import { initializeCommitState } from '@/lib/commit-state';
-import { trackCurrentPage } from '@/lib/current-page';
+import { currentPageComponent, trackCurrentPage } from '@/lib/current-page';
 import { createEcho } from '@/lib/echo';
+import { scrollToFocusedCommit } from '@/lib/focused-commit-scroll';
 import { trackFollowRequests } from '@/lib/follow-requests';
 import { startLiteMobileApp } from '@/lib/lite-mobile-app';
 import { pageTitle } from '@/lib/page-title';
@@ -34,6 +35,7 @@ trackCommitPhotoPage();
 trackVisualViewport();
 trackAnalyticsEvents();
 trackPrefetchedPages();
+router.on('navigate', (event) => scrollToFocusedCommit(event.detail));
 connectRealtime(createEcho());
 // What a page shows was read once the visit bringing all of it started, and the first one once the browser asked for
 // it. A page brought back from history or a prefetch shows what was read back then, and catches up.
@@ -47,6 +49,9 @@ router.on('start', (event) => {
 router.on('navigate', (event) => {
     if (event.detail.type === 'history' || event.detail.cached === true) {
         catchUpAfterRestore();
+        if (event.detail.page.component === 'guild/index') {
+            router.reload({ only: ['guildPage', 'guilds'] });
+        }
     } else if (visitStartedAt !== null) {
         pageReadAt(visitStartedAt);
     }
@@ -56,6 +61,9 @@ router.on('navigate', (event) => {
 window.addEventListener('pageshow', (event) => {
     if (event.persisted) {
         catchUpAfterRestore();
+        if (currentPageComponent() === 'guild/index') {
+            router.reload({ only: ['guildPage', 'guilds'] });
+        }
     }
 });
 

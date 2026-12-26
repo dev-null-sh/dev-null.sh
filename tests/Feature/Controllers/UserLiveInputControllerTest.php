@@ -85,6 +85,7 @@ it('goes live on the live input for a few hours, playing it right on /dev/null',
                 'url' => 'https://customer-abc.cloudflarestream.com/input-1/iframe',
                 'thumbnail_url' => 'https://customer-abc.cloudflarestream.com/input-1/thumbnails/thumbnail.jpg',
                 'embed_url' => 'https://customer-abc.cloudflarestream.com/input-1/iframe',
+                'ends_at' => $user->live_ends_at?->toJSON(),
             ])
             ->missing('user.live_input_id'));
 

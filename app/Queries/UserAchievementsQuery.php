@@ -107,7 +107,7 @@ final readonly class UserAchievementsQuery
         $nextRank = $currentRank->next();
 
         $levelProgress = $nextRank instanceof UnixRank
-            ? min(100, max(0, (int) round((($xp - $currentRank->minXp()) / ($nextRank->minXp() - $currentRank->minXp())) * 100)))
+            ? clamp((int) round((($xp - $currentRank->minXp()) / ($nextRank->minXp() - $currentRank->minXp())) * 100), 0, 100)
             : 100;
 
         $xpBreakdown = [
