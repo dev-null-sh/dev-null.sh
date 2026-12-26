@@ -16,6 +16,7 @@ use App\Enums\OrganizationRole;
 use App\Enums\UserUpdate;
 use App\Events\UsersUpdated;
 use App\Exceptions\GuildModeratorRemoved;
+use App\Jobs\DeleteLiveInput;
 use App\Models\Commit;
 use App\Models\CommitImage;
 use App\Models\CommitReport;
@@ -43,6 +44,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 it('may delete a user', function (): void {
@@ -55,6 +57,33 @@ it('may delete a user', function (): void {
     $this->assertModelMissing($user);
     $this->assertModelMissing($user->profile);
     $this->assertDatabaseHas('deleted_github_accounts', ['github_id' => $user->github_id]);
+});
+
+it('deletes the live input of a deleted user, so it takes no more streams', function (): void {
+    Queue::fake();
+    $user = User::factory()->create(['live_input_id' => 'input-1']);
+
+    resolve(DeleteUser::class)->handle($user);
+
+    Queue::assertPushed(DeleteLiveInput::class, fn (DeleteLiveInput $job): bool => $job->uid === 'input-1');
+});
+
+it('deletes a live input that was made after the user was loaded', function (): void {
+    Queue::fake();
+    $user = User::factory()->create();
+    User::query()->whereKey($user->id)->update(['live_input_id' => 'input-1']);
+
+    resolve(DeleteUser::class)->handle($user);
+
+    Queue::assertPushed(DeleteLiveInput::class, fn (DeleteLiveInput $job): bool => $job->uid === 'input-1');
+});
+
+it('has no live input to delete for a user who never streamed here', function (): void {
+    Queue::fake();
+
+    resolve(DeleteUser::class)->handle(User::factory()->create());
+
+    Queue::assertNotPushed(DeleteLiveInput::class);
 });
 
 it('erases the commits of a deleted user along with the replies under them', function (): void {
