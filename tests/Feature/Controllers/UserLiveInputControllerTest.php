@@ -53,6 +53,17 @@ it('keeps the same stream key between streams', function (): void {
     Http::assertNotSent(fn (Request $request): bool => $request->method() === 'POST');
 });
 
+it('reuses a live input that another request made after the user was loaded', function (): void {
+    $user = User::factory()->create();
+    User::query()->whereKey($user->id)->update(['live_input_id' => 'input-1']);
+    Http::fake(['api.cloudflare.com/client/v4/accounts/account/stream/live_inputs/input-1' => Http::response(liveInputResponse('input-1'))]);
+
+    $this->actingAs($user)->post(route('user-live-input.store'))
+        ->assertInertiaFlash('liveInput.stream_key', 'key-input-1');
+
+    Http::assertNotSent(fn (Request $request): bool => $request->method() === 'POST');
+});
+
 it('makes a new live input when the old one was deleted on Cloudflare', function (): void {
     $user = User::factory()->create(['live_input_id' => 'gone']);
     Http::fake([
