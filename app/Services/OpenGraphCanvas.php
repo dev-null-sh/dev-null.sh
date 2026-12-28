@@ -8,6 +8,7 @@ use App\Contracts\Services\GitHubProvider;
 use App\Models\Organization;
 use App\Models\Profile;
 use App\Models\User;
+use Closure;
 use GdImage;
 use Illuminate\Support\Arr;
 use RuntimeException;
@@ -15,7 +16,7 @@ use RuntimeException;
 /**
  * Draws link preview images in the light Commit Graph theme. Everything is drawn at twice the size and scaled down, since GD only anti-aliases text.
  */
-final readonly class OpenGraphCanvas
+final class OpenGraphCanvas
 {
     public const int WIDTH = 1200;
 
@@ -42,6 +43,9 @@ final readonly class OpenGraphCanvas
 
     private const int SCALE = 2;
 
+    // Seven equal strips keep the supersampled surface close to 2 MiB.
+    private const int STRIP_HEIGHT = 90;
+
     private const int SHELL = 0xF6F7F8;
 
     private const int HAIRLINE = 0xE1E4E8;
@@ -50,13 +54,16 @@ final readonly class OpenGraphCanvas
 
     private const int WHITE = 0xFFFFFF;
 
+    private const int TRANSPARENT = 0x7F000000;
+
     private const array LANES = [0xD9480F, 0x2F9E44, 0x9C36B5, 0x0C8599, 0xC2255C, 0xB7791F];
 
-    private GdImage $image;
+    /** @var list<Closure(GdImage, int): void> */
+    private array $operations = [];
 
-    public function __construct(private GitHubProvider $github)
+    public function __construct(private readonly GitHubProvider $github)
     {
-        $this->image = $this->blank(self::WIDTH * self::SCALE, self::HEIGHT * self::SCALE);
+        //
     }
 
     public function lane(int|string $lane): int
@@ -111,21 +118,30 @@ final readonly class OpenGraphCanvas
         }
 
         $pixels = $size * self::SCALE;
-        $avatar = $this->blank($pixels, $pixels);
+        $avatar = $this->surface($pixels, $pixels);
+        imagefilledrectangle($avatar, 0, 0, $pixels - 1, $pixels - 1, self::SHELL);
         imagecopyresampled($avatar, $source, 0, 0, 0, 0, $pixels, $pixels, imagesx($source), imagesy($source));
 
         $center = ($pixels - 1) / 2;
         $straight = $pixels / 2 - $corner * self::SCALE;
 
+        imagealphablending($avatar, false);
+
         for ($row = 0; $row < $pixels; $row++) {
             for ($column = 0; $column < $pixels; $column++) {
-                $color = imagecolorat($avatar, $column, $row);
-
-                if ($color !== false && max(0, abs($column - $center) - $straight) ** 2 + max(0, abs($row - $center) - $straight) ** 2 <= ($corner * self::SCALE) ** 2) {
-                    imagesetpixel($this->image, $x * self::SCALE + $column, $y * self::SCALE + $row, $color);
+                if (max(0, abs($column - $center) - $straight) ** 2 + max(0, abs($row - $center) - $straight) ** 2 > ($corner * self::SCALE) ** 2) {
+                    imagesetpixel($avatar, $column, $row, self::TRANSPARENT);
                 }
             }
         }
+
+        $this->operations[] = static function (GdImage $strip, int $offset) use ($avatar, $x, $y, $pixels): void {
+            $top = $y * self::SCALE - $offset;
+
+            if ($top < imagesy($strip) && $top + $pixels > 0) {
+                imagecopy($strip, $avatar, $x * self::SCALE, $top, 0, 0, $pixels, $pixels);
+            }
+        };
     }
 
     /**
@@ -249,7 +265,18 @@ final readonly class OpenGraphCanvas
 
     public function text(string $text, string $font, int $size, int $x, int $y, int $color): void
     {
-        imagettftext($this->image, $this->points($size), 0, $x * self::SCALE, $y * self::SCALE, $color, $this->font($font), $text);
+        $points = $this->points($size);
+        $path = $this->font($font);
+        $box = $this->box($text, $font, $size);
+
+        $this->operations[] = static function (GdImage $strip, int $offset) use ($points, $x, $y, $color, $path, $text, $box): void {
+            $baseline = $y * self::SCALE - $offset;
+
+            // The font bounds are rounded to whole output pixels.
+            if ($baseline + ($box['bottom'] + 1) * self::SCALE >= 0 && $baseline + ($box['top'] - 1) * self::SCALE < imagesy($strip)) {
+                imagettftext($strip, $points, 0, $x * self::SCALE, $baseline, $color, $path, $text);
+            }
+        };
     }
 
     public function width(string $text, string $font, int $size): int
@@ -261,9 +288,24 @@ final readonly class OpenGraphCanvas
 
     public function png(): string
     {
-        $output = $this->blank(self::WIDTH, self::HEIGHT);
+        // Collect cycles before the largest allocation so an Octane worker can reuse those pages.
+        gc_collect_cycles();
 
-        imagecopyresampled($output, $this->image, 0, 0, 0, 0, self::WIDTH, self::HEIGHT, imagesx($this->image), imagesy($this->image));
+        $output = $this->surface(self::WIDTH, self::HEIGHT);
+        $strip = $this->surface(self::WIDTH * self::SCALE, self::STRIP_HEIGHT * self::SCALE);
+
+        // Replay in paint order. Each strip starts on a whole output pixel to avoid seams.
+        for ($y = 0; $y < self::HEIGHT; $y += self::STRIP_HEIGHT) {
+            imagefilledrectangle($strip, 0, 0, imagesx($strip) - 1, imagesy($strip) - 1, self::SHELL);
+
+            foreach ($this->operations as $draw) {
+                $draw($strip, $y * self::SCALE);
+            }
+
+            imagecopyresampled($output, $strip, 0, $y, 0, 0, self::WIDTH, self::STRIP_HEIGHT, imagesx($strip), imagesy($strip));
+        }
+
+        unset($strip);
 
         ob_start();
         imagepng($output);
@@ -360,9 +402,13 @@ final readonly class OpenGraphCanvas
 
     private function circle(float $x, float $y, float $radius, int $color): void
     {
+        $centerX = (int) round($x * self::SCALE);
+        $centerY = (int) round($y * self::SCALE);
         $diameter = (int) round($radius * 2 * self::SCALE);
 
-        imagefilledellipse($this->image, (int) round($x * self::SCALE), (int) round($y * self::SCALE), $diameter, $diameter, $color);
+        $this->operations[] = static function (GdImage $strip, int $offset) use ($centerX, $centerY, $diameter, $color): void {
+            imagefilledellipse($strip, $centerX, $centerY - $offset, $diameter, $diameter, $color);
+        };
     }
 
     /**
@@ -377,7 +423,7 @@ final readonly class OpenGraphCanvas
         }
 
         foreach ([[$x + $corner, $y, $size - $corner * 2, $size], [$x, $y + $corner, $size, $size - $corner * 2]] as [$left, $top, $width, $height]) {
-            imagefilledrectangle($this->image, (int) round($left * self::SCALE), (int) round($top * self::SCALE), (int) round(($left + $width) * self::SCALE) - 1, (int) round(($top + $height) * self::SCALE) - 1, $color);
+            $this->rect($left, $top, $left + $width, $top + $height, $color);
         }
 
         foreach ([[$x + $corner, $y + $corner], [$x + $size - $corner, $y + $corner], [$x + $corner, $y + $size - $corner], [$x + $size - $corner, $y + $size - $corner]] as [$centerX, $centerY]) {
@@ -400,25 +446,36 @@ final readonly class OpenGraphCanvas
             $points[] = (int) round(($top + ($y - 1.5) * $unit) * self::SCALE);
         }
 
-        imagefilledpolygon($this->image, $points, $color);
+        $this->operations[] = static function (GdImage $strip, int $offset) use ($points, $color): void {
+            for ($i = 1; $i < count($points); $i += 2) {
+                $points[$i] -= $offset;
+            }
+
+            imagefilledpolygon($strip, $points, $color);
+        };
     }
 
-    private function rect(int $x1, int $y1, int $x2, int $y2, int $color): void
+    private function rect(float $x1, float $y1, float $x2, float $y2, int $color): void
     {
-        imagefilledrectangle($this->image, $x1 * self::SCALE, $y1 * self::SCALE, $x2 * self::SCALE - 1, $y2 * self::SCALE - 1, $color);
+        $left = (int) round($x1 * self::SCALE);
+        $top = (int) round($y1 * self::SCALE);
+        $right = (int) round($x2 * self::SCALE) - 1;
+        $bottom = (int) round($y2 * self::SCALE) - 1;
+
+        $this->operations[] = static function (GdImage $strip, int $offset) use ($left, $top, $right, $bottom, $color): void {
+            imagefilledrectangle($strip, $left, $top - $offset, $right, $bottom - $offset, $color);
+        };
     }
 
     /**
      * @param  positive-int  $width
      * @param  positive-int  $height
      */
-    private function blank(int $width, int $height): GdImage
+    private function surface(int $width, int $height): GdImage
     {
         $image = imagecreatetruecolor($width, $height);
 
         assert($image instanceof GdImage);
-
-        imagefill($image, 0, 0, self::SHELL);
 
         return $image;
     }
