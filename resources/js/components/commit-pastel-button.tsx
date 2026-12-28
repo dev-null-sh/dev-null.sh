@@ -5,18 +5,14 @@ import { toast } from 'sonner';
 import { store } from '@/actions/App/Http/Controllers/CommitPastelController';
 import { ActionTooltip } from '@/components/action-tooltip';
 import { CommitPastelGiversDialog } from '@/components/commit-pastel-givers-dialog';
+import { useDateTime } from '@/hooks/use-date-time';
 import { useCommitNotFound } from '@/hooks/use-deleted-resources';
 import { useNow } from '@/hooks/use-now';
 import { refreshSharedState, useSharedState } from '@/hooks/use-shared-state';
 import { commitStateKey } from '@/lib/commit-state';
 import { formatCount, formatExactCount } from '@/lib/numbers';
 import { toastWhenThrottled } from '@/lib/throttle';
-import {
-    browserTimeZone,
-    cn,
-    formatZonedTime,
-    timeZoneCity,
-} from '@/lib/utils';
+import { browserTimeZone, cn, timeZoneCity } from '@/lib/utils';
 import type { Commit } from '@/types';
 
 const exhaustedMessage = 'you ran out of pastéis. wait until tomorrow.';
@@ -33,6 +29,7 @@ export function CommitPastelButton({
 }) {
     const { auth } = usePage().props;
     const commitNotFound = useCommitNotFound();
+    const { formatZonedTime } = useDateTime();
     const day = useNow().toISOString().slice(0, 10);
     const [count, setCount] = useSharedState(
         commitStateKey('pasteis_count', commit.id),

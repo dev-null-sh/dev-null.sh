@@ -26,9 +26,15 @@ const submit = vi.fn(
 const flushAll = vi.fn();
 const toastError = vi.fn();
 const toast = Object.assign(vi.fn(), { error: toastError });
+const auth = {
+    user: { id: 'viewer', timezone: 'Asia/Kathmandu' },
+    pasteis: { remaining: 3, day },
+    dateTime: {} as { timeFormat?: '12h' | '24h' },
+};
 
 vi.doMock('react', () => ({
     ...React,
+    useMemo: (factory: () => unknown) => factory(),
     useEffect: () => {},
     useEffectEvent: (callback: unknown) => callback,
     useRef: (initial: unknown) => {
@@ -43,11 +49,7 @@ vi.doMock('react', () => ({
 }));
 vi.doMock('@inertiajs/react', () => ({
     router: { flushAll },
-    usePage: () => ({
-        props: {
-            auth: { user: { id: 'viewer' }, pasteis: { remaining: 3, day } },
-        },
-    }),
+    usePage: () => ({ props: { auth } }),
     useHttp: () => ({ processing: false, submit }),
 }));
 vi.doMock('sonner', () => ({ toast }));
@@ -148,6 +150,18 @@ beforeEach(() => {
     refs.clear();
     pendings.length = 0;
     now = new Date(`${day}T12:00:00Z`);
+    auth.dateTime = {};
+});
+
+test('the allowance reset time follows the saved clock preference', () => {
+    const label = () => (render() as Element).props.label as string;
+
+    // The next UTC midnight is 05:45 in Kathmandu.
+    auth.dateTime = { timeFormat: '24h' };
+    assert.match(label(), /· resets at 05:45 Kathmandu$/);
+
+    auth.dateTime = { timeFormat: '12h' };
+    assert.match(label(), /· resets at 5:45\sAM Kathmandu$/);
 });
 
 test('awarding a pastel updates the count and allowance while pending', async () => {
