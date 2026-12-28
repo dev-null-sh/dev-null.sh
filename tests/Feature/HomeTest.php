@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Enums\Log;
 use App\Models\User;
+use Inertia\Ssr\Gateway;
+use Inertia\Ssr\Response;
 
 it('renders the trending log for guests', function (): void {
     $response = $this->get(route('home'));
@@ -25,6 +27,27 @@ it('describes the landing page to search engines and link previews', function ()
         ->assertSee('<meta property="og:image" content="'.url('/og.png').'">', false)
         ->assertSee('"@type":"WebSite"', false)
         ->assertSee('"@type":"Organization"', false);
+});
+
+it('keeps the same view search paths across HTML requests on one worker', function (): void {
+    $this->get(route('home'))->assertOk();
+    $paths = view()->getFinder()->getHints();
+
+    $this->get(route('home'))->assertOk();
+
+    expect(view()->getFinder()->getHints())->toBe($paths);
+});
+
+it('uses the server-rendered head and body without the fallback title', function (): void {
+    $this->mock(Gateway::class)->shouldReceive('dispatch')->once()->andReturn(
+        new Response('<title>Rendered log</title>', '<div id="app">Trending</div>'),
+    );
+
+    $this->get(route('home'))
+        ->assertOk()
+        ->assertSee('<title>Rendered log</title>', false)
+        ->assertSee('<div id="app">Trending</div>', false)
+        ->assertDontSee('<title>/dev/null: a social network for developers</title>', false);
 });
 
 it('redirects authenticated users to the log', function (): void {

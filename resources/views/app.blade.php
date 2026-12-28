@@ -141,12 +141,14 @@
 
         @viteReactRefresh
         @vite(['resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
-        <x-inertia::head>
+        {{-- Inline Blade components append a view search path on every Octane request. --}}
+        @inertiaHead
+        @unless (app(\Inertia\Ssr\SsrState::class)->response)
             <title>{{ $preview['title'] ?? config('app.name') }}</title>
-        </x-inertia::head>
+        @endunless
     </head>
     <body class="font-sans antialiased">
         <div class="pwa-status-bar" aria-hidden="true"></div>
-        <x-inertia::app />
+        @inertia
     </body>
 </html>
