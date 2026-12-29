@@ -9,6 +9,7 @@ let cursor = 0;
 let effects: Array<() => unknown> | null = null;
 const visit = vi.fn();
 let userId: string | null = null;
+let guildsEnabled = false;
 const storage = new Map<string, string>();
 let hotTopics = [
     { id: 'topic-one', name: 'Database indexes', summary: null },
@@ -60,6 +61,7 @@ vi.doMock('@inertiajs/react', async () => ({
     usePage: () => ({
         props: {
             auth: { user: userId ? { id: userId } : null },
+            guildsEnabled,
             ...(userId ? { hotTopics } : {}),
         },
     }),
@@ -205,6 +207,69 @@ test.each([200, 429])(
         }
     },
 );
+
+test('says searches are throttled when only the guild lookup is', async () => {
+    state = [];
+    storage.clear();
+    userId = 'author';
+    guildsEnabled = true;
+    const topics = hotTopics;
+    hotTopics = [];
+    effects = [];
+    vi.useFakeTimers();
+    const fetch = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(async (url) =>
+            (url instanceof Request ? url.url : url.toString()).includes(
+                '/search/guilds',
+            )
+                ? new Response('', { status: 429 })
+                : new Response(
+                      JSON.stringify({ users: [], organizations: [] }),
+                  ),
+        );
+
+    try {
+        (input().props.onChange as (event: unknown) => void)({
+            target: { value: 'jobs' },
+        });
+        cursor = 0;
+        SearchDialog({ open: true, onOpenChange: () => {} });
+        effects.forEach((effect) => effect());
+        await vi.runAllTimersAsync();
+
+        cursor = 0;
+        const settled = SearchDialog({ open: true, onOpenChange: () => {} });
+        const statuses = elements(settled)
+            .filter((element) => element.props.role === 'status')
+            .map((element) =>
+                React.Children.toArray(element.props.children as ReactNode)
+                    .map((child) => {
+                        assert.ok(
+                            typeof child === 'string' ||
+                                typeof child === 'number',
+                        );
+                        return String(child);
+                    })
+                    .join(''),
+            );
+        assert.ok(
+            statuses.some((text) =>
+                text.startsWith('error: too many searches'),
+            ),
+        );
+        assert.equal(
+            statuses.some((text) => text.startsWith('fatal: nothing matches')),
+            false,
+        );
+    } finally {
+        effects = null;
+        guildsEnabled = false;
+        hotTopics = topics;
+        fetch.mockRestore();
+        vi.useRealTimers();
+    }
+});
 
 test('persists only three distinct searches, evicting the oldest and promoting repeats', () => {
     storage.clear();
