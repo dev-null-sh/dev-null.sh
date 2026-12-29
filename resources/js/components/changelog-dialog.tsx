@@ -303,7 +303,7 @@ export function ChangelogContent({
             <div className="flex items-center justify-between gap-4 border-t px-5 py-2.5 text-xs text-muted-foreground">
                 <span className="tabular-nums">
                     {changelog !== null &&
-                        `${formatCount(commits.length)} commits · ${formatCount(contributors)} contributors`}
+                        `${formatCount(commits.length)} ${commits.length === 1 ? 'commit' : 'commits'} · ${formatCount(contributors)} ${contributors === 1 ? 'contributor' : 'contributors'}`}
                 </span>
                 {changelog !== null && (
                     <a

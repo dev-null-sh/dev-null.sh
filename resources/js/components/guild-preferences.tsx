@@ -17,7 +17,7 @@ export function GuildMemberCount({ guild }: { guild: Guild }) {
             href={members(guild.handle)}
             prefetch
             className="inline-block w-[15ch] shrink-0 text-sm text-muted-foreground hover:text-foreground hover:underline focus-visible:underline"
-            title={`${formatExactCount(guild.member_count)} members`}
+            title={`${formatExactCount(guild.member_count)} ${guild.member_count === 1 ? 'member' : 'members'}`}
         >
             <span className="mr-1 font-mono tabular-nums" aria-hidden="true">
                 {formatCount(guild.member_count)}

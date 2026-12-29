@@ -56,7 +56,7 @@ const { CommitCard } =
     await import('../../resources/js/components/commit-card');
 const { GuildDialog } =
     await import('../../resources/js/components/guild-dialog');
-const { GuildPreferences } =
+const { GuildMemberCount, GuildPreferences } =
     await import('../../resources/js/components/guild-preferences');
 const { default: GuildIndex } =
     await import('../../resources/js/pages/guild/index');
@@ -479,6 +479,19 @@ test('creates from a name without submitting an empty handle and rejects unusabl
         view = dialog();
         assert.equal((view.form.props.onBefore as () => boolean)(), allowed);
     }
+});
+
+test.each([
+    [0, '0 members'],
+    [1, '1 member'],
+    [2, '2 members'],
+    [1234, '1,234 members'],
+])('names the exact member count of %s on hover', (count, title) => {
+    const link = GuildMemberCount({
+        guild: { handle: 'rust', member_count: count } as Guild,
+    }) as Element;
+
+    assert.equal(link.props.title, title);
 });
 
 test('keeps the mute slot still but hides it from joined users and keyboard navigation', () => {
