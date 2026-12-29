@@ -153,6 +153,7 @@ final class HandleInertiaRequests extends Middleware
                 ] : null, UserUpdate::Account),
                 'pasteis' => $live(fn (): ?array => $user?->pasteis_mode ? [
                     'remaining' => $user->pasteisRemaining(),
+                    ...$user->diamondPasteisAllowance(),
                     'day' => today()->toDateString(),
                 ] : null, UserUpdate::Account),
             ],

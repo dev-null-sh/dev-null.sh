@@ -77,6 +77,10 @@ final readonly class UserController
                     ->live(UserUpdate::Guilds->value, new PrivateChannel($currentUser))
                 : null,
             'bioProfiles' => fn (): array => $bioProfiles->get($user),
+            'pasteisCollection' => Inertia::live(fn (): ?array => $currentUser?->pasteis_mode ? [
+                'diamond' => $user->pasteis_diamond_received,
+                'frosted' => $user->pasteis_frosted_received,
+            ] : null, 'profile', $profile),
             'pasteisReceived' => Inertia::live(fn (): ?int => $currentUser?->pasteis_mode ? $user->pasteis_received : null, 'profile', $profile),
             'isFollowing' => $relationship(fn (): bool => $currentUser?->isFollowing($user) ?? false),
             'followsYou' => $relationship(fn (): bool => $currentUser instanceof User && $user->isFollowing($currentUser)),

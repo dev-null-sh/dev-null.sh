@@ -34,6 +34,9 @@ vi.doMock('react', () => ({
 const { CommitPastelGiversDialog } =
     await import('../../resources/js/components/commit-pastel-givers-dialog');
 
+const { PastelBreakdown } =
+    await import('../../resources/js/components/pastel-collection');
+
 type Element = ReactElement<Record<string, unknown>>;
 
 function elements(node: ReactNode): Element[] {
@@ -55,10 +58,27 @@ function render() {
         CommitPastelGiversDialog({
             commit: { id: 'commit' },
             count: 5,
+            diamond: 1,
+            frosted: 2,
             children: <button type="button">5</button>,
         }),
     );
 }
+
+test('owners see the variant breakdown alongside the giver list', () => {
+    state = [];
+    const dialog = render();
+    const breakdown = dialog.find((item) => item.type === PastelBreakdown);
+    assert.ok(breakdown);
+    const variants = elements(
+        PastelBreakdown(breakdown.props as Parameters<typeof PastelBreakdown>[0]),
+    ).filter((item) => item.props.variant);
+    assert.deepEqual(
+        variants.map(({ props }) => [props.variant, props.count]),
+        [['original', 2], ['diamond', 1], ['frosted', 2]],
+    );
+    assert.ok(dialog.some((item) => item.props['data-test'] === 'pastel-givers'));
+});
 
 function giver(id: string) {
     return { id, name: id, handle: id, avatar_url: '', pasteis: 1 };

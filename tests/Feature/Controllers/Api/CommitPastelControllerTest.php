@@ -20,6 +20,8 @@ it('gives a commit a pastel and answers with its count, what is left today and w
     $response->assertOk()
         ->assertJsonPath('data.id', $commit->id)
         ->assertJsonPath('data.pasteis_count', 3)
+        ->assertJsonPath('diamond_pasteis_remaining', 1)
+        ->assertJsonPath('diamond_pasteis_resets_at', '2026-10-19T00:00:00Z')
         ->assertJsonPath('pasteis_remaining', 9)
         ->assertJsonPath('pasteis_resets_at', '2026-10-18T00:00:00Z')
         ->assertJsonPath('author_pasteis_received', 5);
@@ -143,4 +145,16 @@ it('keeps the pastéis minute limit apart from the other signed-in limits', func
 
     signedApiRequest($this->keyPair, 'POST', route('api-issue.store'))->assertUnprocessable();
     signedApiRequest($this->keyPair, 'POST', route('api-organization-admin.store', 'nobody-here'))->assertNotFound();
+});
+
+it('shares the weekly Diamond quota and keeps ordinary gifts available on the signed API', function (): void {
+    $commit = Commit::factory()->create();
+    signedApiRequest($this->keyPair, 'POST', route('api-commit-pastel.store', $commit), ['variant' => 'diamond'])
+        ->assertOk()->assertJsonPath('data.pasteis_diamond_count', 1)->assertJsonPath('diamond_pasteis_remaining', 0)->assertJsonPath('pasteis_remaining', 10);
+    signedApiRequest($this->keyPair, 'POST', route('api-commit-pastel.store', $commit), ['variant' => 'diamond'])
+        ->assertUnprocessable()->assertJsonPath('code', 'pasteis_exhausted');
+    signedApiRequest($this->keyPair, 'POST', route('api-commit-pastel.store', $commit))
+        ->assertOk()->assertJsonPath('data.pasteis_count', 2)->assertJsonPath('pasteis_remaining', 9);
+    signedApiRequest($this->keyPair, 'POST', route('api-commit-pastel.store', $commit), ['variant' => 'frosted'])
+        ->assertUnprocessable();
 });
