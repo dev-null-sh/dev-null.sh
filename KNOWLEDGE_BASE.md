@@ -640,7 +640,9 @@ Once you allow notifications in a version of the app that asks for them, the pho
 
 Push delivery is best-effort. On Android, Firebase can replace alerts waiting for an offline phone with the newest one, so a separate system notification for every event is not guaranteed. The activity and messages themselves remain available when you open the app.
 
-Sources: [notification pushes](app/Jobs/SendNotificationPush.php), [Remotes pushes](app/Jobs/SendRemotePush.php), [push switches](app/Enums/PushPreference.php), [Firebase delivery](app/Services/DevicePushProviders/FcmDevicePushProvider.php).
+The apps include **Nata Nu//ers** (Nata Nullers), a minigame you can only play in the app. Sharing a new high score from the app posts a commit with the score. On the web, a high score shared from the app also shows as a score card. A score written on the web or sent from the terminal renders as a plain code block, because only the app can submit a score.
+
+Sources: [high score cards](resources/js/components/nata-nullers-card.tsx), [high score checks](app/Actions/UpdateCommitNataNullersVerification.php), [notification pushes](app/Jobs/SendNotificationPush.php), [Remotes pushes](app/Jobs/SendRemotePush.php), [push switches](app/Enums/PushPreference.php), [Firebase delivery](app/Services/DevicePushProviders/FcmDevicePushProvider.php).
 
 [NativePHP](https://nativephp.com) builds both apps with NativePHP Mobile: native screens, with the app logic in Laravel. The code is open source at [nativephp/dev-null-app](https://github.com/nativephp/dev-null-app), and feedback and pull requests go there.
 

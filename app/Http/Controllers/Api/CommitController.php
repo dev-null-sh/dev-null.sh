@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Actions\CreateCommit;
 use App\Actions\DeleteCommit;
+use App\Actions\UpdateCommitNataNullersVerification;
 use App\Exceptions\ApiException;
 use App\Exceptions\GuildPaused;
 use App\Http\Requests\CreateApiCommitRequest;
@@ -13,6 +14,7 @@ use App\Http\Requests\DeleteApiCommitRequest;
 use App\Http\Requests\ShowApiCommitRequest;
 use App\Http\Resources\CommitResource;
 use App\Models\Commit;
+use App\Models\Device;
 use App\Models\User;
 use App\Queries\CommitAncestorsQuery;
 use App\Queries\CommitPageQuery;
@@ -49,15 +51,20 @@ final readonly class CommitController
 
     /**
      * Answers with the new commit as its page shows it, with the commit it quotes and its poll, pending review unless
-     * the user is an admin. A board post to a guild that lost its moderator meanwhile is a guild_paused error.
+     * the user is an admin. A Nata Nu//ers score in the body is verified against the device that signed the request. A
+     * board post to a guild that lost its moderator meanwhile is a guild_paused error.
      */
-    public function store(CreateApiCommitRequest $request, #[CurrentUser] User $user, CreateCommit $action, CommitPageQuery $page): JsonResponse
+    public function store(CreateApiCommitRequest $request, #[CurrentUser] User $user, CreateCommit $action, UpdateCommitNataNullersVerification $verification, CommitPageQuery $page): JsonResponse
     {
         try {
             $commit = $action->handle($user, $request->string('body')->value(), $request->parent(), $request->quotedCommit(), $request->images(), $request->imageDescriptions(), poll: $request->poll(), replyRecipients: $request->replyRecipients(), organization: $request->organization(), guild: $request->guild());
         } catch (GuildPaused) {
             return ApiException::guildPaused()->render();
         }
+
+        $device = $request->attributes->get(Device::class);
+        assert($device instanceof Device);
+        $verification->handle($commit, $device);
 
         return CommitResource::make($page->get($commit, $user))
             ->response()

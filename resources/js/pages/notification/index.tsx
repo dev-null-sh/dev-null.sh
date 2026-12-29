@@ -1059,7 +1059,7 @@ function NotificationGroupItem({
 
 function OwnCommitExcerpt({ segments }: { segments: BodySegment[] }) {
     return (
-        <div className="mt-2 rounded-lg border px-3 py-2 text-muted-foreground">
+        <div className="mt-2 rounded-lg border px-3 py-2 text-muted-foreground [&_[data-nata-nullers]]:hidden">
             <CommitBodyExcerpt segments={segments} className="max-h-[73px]" />
         </div>
     );
@@ -1269,7 +1269,7 @@ export function NotificationContent({
         ) : (
             <CommitBodyExcerpt
                 segments={notification.commit?.body_segments ?? []}
-                className="mt-1 max-h-40"
+                className="mt-1 max-h-40 [&_[data-nata-nullers]]:hidden"
             />
         );
     const quote = notification.type === 'quoted' &&
