@@ -81,6 +81,17 @@ test('the counter discounts commit links but not issue links', () => {
     );
 });
 
+test('the counter announces a single character left in the singular', () => {
+    assert.match(
+        renderToStaticMarkup(<BodyCounter body={'a'.repeat(3999)} />),
+        /aria-label="1 character left"/,
+    );
+    assert.match(
+        renderToStaticMarkup(<BodyCounter body={'a'.repeat(3998)} />),
+        /aria-label="2 characters left"/,
+    );
+});
+
 function renderPage(
     content: ReactElement,
     props: Record<string, unknown> = {},

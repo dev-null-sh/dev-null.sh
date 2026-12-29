@@ -1998,7 +1998,7 @@ function Composer({
                 />
                 {isCounting && (
                     <span
-                        aria-label={`${maxLength - length} characters left`}
+                        aria-label={`${maxLength - length} ${maxLength - length === 1 ? 'character' : 'characters'} left`}
                         className={cn('shrink-0 tabular-nums', {
                             'text-amber-700 dark:text-amber-400':
                                 length >= warnFrom,

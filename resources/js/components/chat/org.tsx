@@ -269,7 +269,8 @@ export function OrgHeader({
                     </span>
                     {!isCompact && (
                         <span className="block truncate font-mono text-xs text-muted-foreground tabular-nums">
-                            org · {members.length || '–'} members
+                            org · {members.length || '–'}{' '}
+                            {members.length === 1 ? 'member' : 'members'}
                         </span>
                     )}
                 </span>

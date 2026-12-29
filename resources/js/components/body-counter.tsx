@@ -37,7 +37,7 @@ export function BodyCounter({
             id={id}
             aria-label={
                 isCounting
-                    ? `${remaining} characters left`
+                    ? `${remaining} ${remaining === 1 ? 'character' : 'characters'} left`
                     : isFolded
                       ? foldHint
                       : undefined
