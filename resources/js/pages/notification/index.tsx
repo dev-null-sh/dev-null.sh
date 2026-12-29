@@ -18,6 +18,7 @@ import {
     Hourglass,
     MessageSquareReply,
     Quote,
+    Radio,
     Star,
     UserPlus,
     X,
@@ -87,7 +88,7 @@ const filterOptions: {
     {
         type: 'all',
         label: 'All',
-        empty: 'Nothing here yet. Follows, stars, replies, quotes, mentions, level-ups, and moderation updates for your commits will show up here.',
+        empty: 'Nothing here yet. Follows, live alerts, stars, replies, quotes, mentions, level-ups, and moderation updates for your commits will show up here.',
     },
     {
         type: 'replies',
@@ -735,6 +736,10 @@ function groupNoun(notification: NotificationGroup): string {
         return 'followers';
     }
 
+    if (notification.type === 'live_started') {
+        return 'live alerts';
+    }
+
     if (notification.type === 'starred') {
         return 'stars';
     }
@@ -1144,6 +1149,10 @@ export function NotificationContent({
     const { user } = useUser();
     const actorRef = useRef<HTMLSpanElement>(null);
     const { actor } = notification;
+    const liveUrl =
+        notification.type === 'live_started' && actor.type === 'user'
+            ? (actor.live?.url ?? null)
+            : null;
     const actors =
         summary && 'actors' in notification ? notification.actors : [actor];
     const actorsCount =
@@ -1178,7 +1187,8 @@ export function NotificationContent({
     const isImageOnly =
         starredImages.length > 0 &&
         notification.commit?.body_segments.length === 0;
-    const isActorsCommit =
+    const isActorActivity =
+        notification.type === 'live_started' ||
         notification.type === 'replied' ||
         notification.type === 'quoted' ||
         notification.type === 'mentioned' ||
@@ -1186,6 +1196,7 @@ export function NotificationContent({
     const level = notification.type === 'leveled_up' ? notification : null;
     const Icon = {
         followed: UserPlus,
+        live_started: Radio,
         leveled_up: ChevronsUp,
         replied: MessageSquareReply,
         quoted: Quote,
@@ -1208,6 +1219,7 @@ export function NotificationContent({
     );
     const href =
         notification.type === 'followed' ||
+        notification.type === 'live_started' ||
         notification.type === 'timed_out' ||
         notification.type === 'leveled_up' ||
         (!summary && notification.type === 'starred')
@@ -1218,6 +1230,38 @@ export function NotificationContent({
                       : actor,
                   commit: notification.commit,
               });
+    // Expanded live-alert members use the same destination as the group row.
+    const activityLink = (
+        children: ReactNode,
+        className?: string,
+        tabIndex?: number,
+    ) =>
+        liveUrl === null ? (
+            tabIndex === undefined ? (
+                <Link prefetch href={href} className={className}>
+                    {children}
+                </Link>
+            ) : (
+                <Link
+                    href={href}
+                    prefetch
+                    tabIndex={tabIndex}
+                    className={className}
+                >
+                    {children}
+                </Link>
+            )
+        ) : (
+            <a
+                href={liveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={className}
+                tabIndex={tabIndex}
+            >
+                {children}
+            </a>
+        );
     const time = (
         <time
             dateTime={notification.created_at}
@@ -1232,6 +1276,7 @@ export function NotificationContent({
     const whose = organization ? `@${organization.handle}'s` : 'your';
     const action = {
         followed: 'followed you',
+        live_started: 'went live',
         replied: `replied to ${whose} commit`,
         quoted: `quoted ${whose} commit`,
         starred: isImageOnly
@@ -1248,6 +1293,7 @@ export function NotificationContent({
     }[notification.type];
     const excerpt =
         notification.type === 'followed' ||
+        notification.type === 'live_started' ||
         isImageOnly ? null : notification.type === 'leveled_up' ? (
             <p className="mt-1 text-sm text-muted-foreground">
                 {notification.rank_description}
@@ -1294,7 +1340,7 @@ export function NotificationContent({
         </div>
     );
 
-    if (!summary && isActorsCommit) {
+    if (!summary && isActorActivity) {
         return (
             <div className="flex min-w-0 gap-2.5">
                 <ActorAvatar
@@ -1333,18 +1379,15 @@ export function NotificationContent({
                             {isNew && 'New. '}
                             {action}
                         </span>
-                        <Link
-                            prefetch
-                            href={href}
-                            className="ml-auto flex shrink-0 items-center gap-2 rounded-md pl-2 outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                            {icon}
-                            {time}
-                        </Link>
+                        {activityLink(
+                            <>
+                                {icon}
+                                {time}
+                            </>,
+                            'ml-auto flex shrink-0 items-center gap-2 rounded-md pl-2 outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring',
+                        )}
                     </div>
-                    <Link href={href} prefetch tabIndex={-1} className="block">
-                        {excerpt}
-                    </Link>
+                    {excerpt !== null && activityLink(excerpt, 'block', -1)}
                 </div>
             </div>
         );
@@ -1428,7 +1471,18 @@ export function NotificationContent({
         </>
     );
 
-    const rowLink = (
+    const rowLink = liveUrl ? (
+        <a
+            href={liveUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-notification-link
+            data-test="live-notification-link"
+            className="after:absolute after:inset-0 after:z-[1] after:rounded-md after:outline-offset-4 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ring"
+        >
+            {action}
+        </a>
+    ) : (
         <Link
             prefetch
             href={href}
@@ -1445,9 +1499,9 @@ export function NotificationContent({
                 lane={authorLaneColor(actor)}
                 endsWithDot
                 graph={graph}
-                nodePosition={isActorsCommit ? 'author' : 'top'}
+                nodePosition={isActorActivity ? 'author' : 'top'}
                 node={
-                    isActorsCommit ? (
+                    isActorActivity ? (
                         <span
                             className={cn(
                                 'flex bg-card',
@@ -1493,7 +1547,7 @@ export function NotificationContent({
             >
                 <div className="flex items-start gap-3">
                     <div className="relative isolate min-w-0 flex-1">
-                        {isActorsCommit ? (
+                        {isActorActivity ? (
                             <>
                                 <div className="flex items-baseline gap-1.5 text-[15px]">
                                     {isNew && (

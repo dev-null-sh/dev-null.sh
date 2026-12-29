@@ -7,6 +7,8 @@ import DeleteUser from '@/components/delete-user';
 import { GitHubProfile } from '@/components/github-profile';
 import Heading from '@/components/heading';
 import LanePicker from '@/components/lane-picker';
+import { LiveNotificationsSetting } from '@/components/live-notifications-setting';
+import { NotificationSoundsSetting } from '@/components/notification-sounds-setting';
 import { PasteisModeSetting } from '@/components/pasteis-mode-setting';
 import { RemotesSetting } from '@/components/remotes-setting';
 import TimezonePicker from '@/components/timezone-picker';
@@ -134,6 +136,10 @@ export default function Edit({
             <PasteisModeSetting />
 
             <RemotesSetting />
+
+            <LiveNotificationsSetting />
+
+            <NotificationSoundsSetting />
 
             <ActivityGraphEmbed
                 activityGraphUrl={activityGraphUrl}

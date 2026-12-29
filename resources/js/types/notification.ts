@@ -42,6 +42,12 @@ export type Notification =
           commit: null;
       })
     | (BaseNotification & {
+          type: 'live_started';
+          commit_id: null;
+          subject_id: null;
+          commit: null;
+      })
+    | (BaseNotification & {
           type: 'replied' | 'starred';
           commit_id: string;
           subject_id: string;

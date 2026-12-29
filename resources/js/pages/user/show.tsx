@@ -79,6 +79,7 @@ export default function Show({
     isFollowing,
     followsYou,
     isMuting,
+    isNotifyingLive,
     followersYouKnow,
     canPush,
     moderation,
@@ -98,6 +99,7 @@ export default function Show({
     isFollowing: boolean;
     followsYou: boolean;
     isMuting: boolean;
+    isNotifyingLive: boolean;
     followersYouKnow: FollowersYouKnowPreview | null;
     canPush: boolean;
     moderation: UserModeration | null;
@@ -314,8 +316,10 @@ export default function Show({
                                 {auth.user && (
                                     <UserSafetyMenu
                                         user={user}
-                                        isMuting={isMuting}
+                                        isMuting={isMutingNow}
                                         isBlocking={false}
+                                        isFollowing={isFollowingNow}
+                                        isNotifyingLive={isNotifyingLive}
                                     />
                                 )}
                                 {canPush && (
@@ -343,7 +347,12 @@ export default function Show({
                                     isFollowing={isFollowing}
                                     followsYou={followsYou}
                                     className="min-w-28"
-                                    only={['auth', 'user', 'isFollowing']}
+                                    only={[
+                                        'auth',
+                                        'user',
+                                        'isFollowing',
+                                        'isNotifyingLive',
+                                    ]}
                                 />
                             </>
                         )}
