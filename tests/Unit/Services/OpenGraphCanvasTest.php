@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Contracts\Services\GitHubProvider;
 use App\Models\Profile;
 use App\Services\OpenGraphCanvas;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Sleep;
 
 it('keeps the PHP heap needed to render a preview below 16 MiB', function (): void {
     $github = resolve(GitHubProvider::class);
@@ -40,7 +42,10 @@ it('draws the same lettering and node across a strip boundary as inside a strip'
         return (string) ob_get_clean();
     };
 
+    $letters = imagecrop($image, ['x' => 180, 'y' => 50, 'width' => 100, 'height' => 80]);
+
     expect(imagecolorat($image, OpenGraphCanvas::RAIL_X, 90))->toBe(OpenGraphCanvas::PRIMARY)
+        ->and(imagecropauto($letters, IMG_CROP_SIDES))->toBeInstanceOf(GdImage::class)
         ->and($crop(90))->toBe($crop(315));
 });
 
@@ -56,4 +61,21 @@ it('draws both halves of a round avatar with a single download', function (): vo
         ->and(imagecolorat($image, 140, 89))->toBe(0xFF0000)
         ->and(imagecolorat($image, 140, 90))->toBe(0xFF0000)
         ->and(imagecolorat($image, 100, 50))->toBe(imagecolorat($image, 0, 0));
+});
+
+it('waits for the local renderer without starting another one when it stays busy', function (): void {
+    Process::fake();
+    Sleep::fake(syncWithCarbon: true);
+
+    $lock = new SplFileObject(resource_path('scripts/open-graph-image.php'));
+    $lock->flock(LOCK_EX);
+
+    try {
+        expect(fn (): string => resolve(OpenGraphCanvas::class)->png())
+            ->toThrow(RuntimeException::class, 'The link preview renderer is busy.');
+    } finally {
+        $lock->flock(LOCK_UN);
+    }
+
+    Process::assertNothingRan();
 });

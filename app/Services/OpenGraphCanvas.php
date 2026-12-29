@@ -8,10 +8,14 @@ use App\Contracts\Services\GitHubProvider;
 use App\Models\Organization;
 use App\Models\Profile;
 use App\Models\User;
-use Closure;
 use GdImage;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Sleep;
 use RuntimeException;
+use SplFileObject;
+
+use function Illuminate\Support\php_binary;
 
 /**
  * Draws link preview images in the light Commit Graph theme. Everything is drawn at twice the size and scaled down, since GD only anti-aliases text.
@@ -58,7 +62,15 @@ final class OpenGraphCanvas
 
     private const array LANES = [0xD9480F, 0x2F9E44, 0x9C36B5, 0x0C8599, 0xC2255C, 0xB7791F];
 
-    /** @var list<Closure(GdImage, int): void> */
+    /**
+     * @var list<
+     *     array{'avatar', int, int, int, string}
+     *     |array{'text', float, int, int, int, string, string, int, int}
+     *     |array{'circle', int, int, int, int}
+     *     |array{'polygon', list<int>, int}
+     *     |array{'rectangle', int, int, int, int, int}
+     * >
+     */
     private array $operations = [];
 
     public function __construct(private readonly GitHubProvider $github)
@@ -118,7 +130,9 @@ final class OpenGraphCanvas
         }
 
         $pixels = $size * self::SCALE;
-        $avatar = $this->surface($pixels, $pixels);
+        $avatar = imagecreatetruecolor($pixels, $pixels);
+        assert($avatar instanceof GdImage);
+
         imagefilledrectangle($avatar, 0, 0, $pixels - 1, $pixels - 1, self::SHELL);
         imagecopyresampled($avatar, $source, 0, 0, 0, 0, $pixels, $pixels, imagesx($source), imagesy($source));
 
@@ -135,13 +149,11 @@ final class OpenGraphCanvas
             }
         }
 
-        $this->operations[] = static function (GdImage $strip, int $offset) use ($avatar, $x, $y, $pixels): void {
-            $top = $y * self::SCALE - $offset;
+        imagesavealpha($avatar, true);
+        ob_start();
+        imagepng($avatar, null, 0);
 
-            if ($top < imagesy($strip) && $top + $pixels > 0) {
-                imagecopy($strip, $avatar, $x * self::SCALE, $top, 0, 0, $pixels, $pixels);
-            }
-        };
+        $this->operations[] = ['avatar', $x * self::SCALE, $y * self::SCALE, $pixels, base64_encode((string) ob_get_clean())];
     }
 
     /**
@@ -269,14 +281,7 @@ final class OpenGraphCanvas
         $path = $this->font($font);
         $box = $this->box($text, $font, $size);
 
-        $this->operations[] = static function (GdImage $strip, int $offset) use ($points, $x, $y, $color, $path, $text, $box): void {
-            $baseline = $y * self::SCALE - $offset;
-
-            // The font bounds are rounded to whole output pixels.
-            if ($baseline + ($box['bottom'] + 1) * self::SCALE >= 0 && $baseline + ($box['top'] - 1) * self::SCALE < imagesy($strip)) {
-                imagettftext($strip, $points, 0, $x * self::SCALE, $baseline, $color, $path, $text);
-            }
-        };
+        $this->operations[] = ['text', $points, $x * self::SCALE, $y * self::SCALE, $color, $path, $text, $box['top'], $box['bottom']];
     }
 
     public function width(string $text, string $font, int $size): int
@@ -288,29 +293,39 @@ final class OpenGraphCanvas
 
     public function png(): string
     {
-        // Collect cycles before the largest allocation so an Octane worker can reuse those pages.
-        gc_collect_cycles();
+        // A short-lived process releases native FreeType allocations that outlive an Octane request.
+        $script = resource_path('scripts/open-graph-image.php');
 
-        $output = $this->surface(self::WIDTH, self::HEIGHT);
-        $strip = $this->surface(self::WIDTH * self::SCALE, self::STRIP_HEIGHT * self::SCALE);
+        // Lock the local script without writing it, so each instance runs at most one renderer.
+        $lock = new SplFileObject($script, 're');
+        $deadline = now()->addSeconds(8);
 
-        // Replay in paint order. Each strip starts on a whole output pixel to avoid seams.
-        for ($y = 0; $y < self::HEIGHT; $y += self::STRIP_HEIGHT) {
-            imagefilledrectangle($strip, 0, 0, imagesx($strip) - 1, imagesy($strip) - 1, self::SHELL);
+        while (! $lock->flock(LOCK_EX | LOCK_NB)) {
+            throw_if($deadline->isPast(), RuntimeException::class, 'The link preview renderer is busy.');
 
-            foreach ($this->operations as $draw) {
-                $draw($strip, $y * self::SCALE);
-            }
-
-            imagecopyresampled($output, $strip, 0, $y, 0, 0, self::WIDTH, self::STRIP_HEIGHT, imagesx($strip), imagesy($strip));
+            Sleep::for(10)->milliseconds();
         }
 
-        unset($strip);
+        try {
+            $drawing = [self::WIDTH, self::HEIGHT, self::STRIP_HEIGHT, self::SCALE, self::SHELL, $this->operations];
 
-        ob_start();
-        imagepng($output);
+            $result = Process::timeout(5)
+                ->env(array_fill_keys(array_keys(getenv() + $_ENV), false))
+                ->input(json_encode($drawing, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES))
+                ->run([php_binary(), '-d', 'memory_limit=64M', '-d', 'display_errors=stderr', $script]);
+        } finally {
+            $lock->flock(LOCK_UN);
+        }
 
-        return (string) ob_get_clean();
+        $png = $result->output();
+
+        throw_if(
+            $result->failed() || ! str_starts_with($png, "\x89PNG\r\n\x1a\n") || ! str_ends_with($png, "\x00\x00\x00\x00IEND\xaeB\x60\x82"),
+            RuntimeException::class,
+            'Unable to render the link preview.',
+        );
+
+        return $png;
     }
 
     /**
@@ -406,9 +421,7 @@ final class OpenGraphCanvas
         $centerY = (int) round($y * self::SCALE);
         $diameter = (int) round($radius * 2 * self::SCALE);
 
-        $this->operations[] = static function (GdImage $strip, int $offset) use ($centerX, $centerY, $diameter, $color): void {
-            imagefilledellipse($strip, $centerX, $centerY - $offset, $diameter, $diameter, $color);
-        };
+        $this->operations[] = ['circle', $centerX, $centerY, $diameter, $color];
     }
 
     /**
@@ -446,13 +459,7 @@ final class OpenGraphCanvas
             $points[] = (int) round(($top + ($y - 1.5) * $unit) * self::SCALE);
         }
 
-        $this->operations[] = static function (GdImage $strip, int $offset) use ($points, $color): void {
-            for ($i = 1; $i < count($points); $i += 2) {
-                $points[$i] -= $offset;
-            }
-
-            imagefilledpolygon($strip, $points, $color);
-        };
+        $this->operations[] = ['polygon', $points, $color];
     }
 
     private function rect(float $x1, float $y1, float $x2, float $y2, int $color): void
@@ -462,21 +469,6 @@ final class OpenGraphCanvas
         $right = (int) round($x2 * self::SCALE) - 1;
         $bottom = (int) round($y2 * self::SCALE) - 1;
 
-        $this->operations[] = static function (GdImage $strip, int $offset) use ($left, $top, $right, $bottom, $color): void {
-            imagefilledrectangle($strip, $left, $top - $offset, $right, $bottom - $offset, $color);
-        };
-    }
-
-    /**
-     * @param  positive-int  $width
-     * @param  positive-int  $height
-     */
-    private function surface(int $width, int $height): GdImage
-    {
-        $image = imagecreatetruecolor($width, $height);
-
-        assert($image instanceof GdImage);
-
-        return $image;
+        $this->operations[] = ['rectangle', $left, $top, $right, $bottom, $color];
     }
 }
