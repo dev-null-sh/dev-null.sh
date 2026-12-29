@@ -29,7 +29,16 @@ it('says which of the people a page shows are live right now, for anyone', funct
 
     expect($response->json("streams.{$live->id}"))->toBe([
         'url' => 'https://www.twitch.tv/streamer',
-        'thumbnail_url' => 'https://static-cdn.jtvnw.net/previews-ttv/live_user_streamer-1280x720.jpg',
+        'thumbnail_url' => 'https://static-cdn.jtvnw.net/previews-ttv/live_user_streamer-640x360.jpg',
+        'platform' => 'twitch',
+        'embed' => [
+            'provider' => 'Twitch',
+            'kind' => 'video',
+            'src' => 'https://player.twitch.tv/?channel=streamer&parent='.parse_url(config()->string('app.url'), PHP_URL_HOST).'&autoplay=true',
+            'aspect_ratio' => '16 / 9',
+            'height' => null,
+            'poster' => null,
+        ],
         'ends_at' => $live->live_ends_at?->toJSON(),
     ])
         ->and($response->json('streams'))->toHaveKeys([$live->id, $ended->id, $quiet->id, $missing])

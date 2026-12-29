@@ -21,6 +21,8 @@ test('offers ending the stream while you are live', () => {
                 live: {
                     url: 'https://twitch.tv/me',
                     thumbnail_url: '',
+                    platform: 'twitch',
+                    embed: null,
                     ends_at: new Date(Date.now() + 3_600_000).toISOString(),
                 },
             }}

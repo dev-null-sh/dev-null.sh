@@ -26,6 +26,7 @@ use App\Models\LinkPreview;
 use App\Models\Organization;
 use App\Models\User;
 use App\Queries\AdminsQuery;
+use App\Queries\LiveFollowingQuery;
 use App\Queries\MentionedOrganizationsQuery;
 use App\Queries\MentionedUsersQuery;
 use App\Queries\TomQuery;
@@ -52,6 +53,7 @@ final readonly class CreateCommit
         private MentionedUsersQuery $mentionedUsers,
         private MentionedOrganizationsQuery $mentionedOrganizations,
         private CreateCommitTopics $createCommitTopics,
+        private LiveFollowingQuery $liveFollowing,
         private TomQuery $tomQuery,
         private AdminsQuery $admins,
     ) {
@@ -156,6 +158,11 @@ final readonly class CreateCommit
                 : event(new UsersUpdated($this->admins->ids(), UserUpdate::Moderation, ['commits' => [$commit->id]]));
             event(new UsersUpdated([$user->id], UserUpdate::Commits));
             event(new ProfilesUpdated([$commit->author_id]));
+
+            // The Orbit Rail shows each live author's latest commit to their followers, so it is read again for them.
+            if ($commit->status === CommitStatus::Approved) {
+                event(new UsersUpdated($this->liveFollowing->followersShowing([$commit]), UserUpdate::Live));
+            }
 
             return $commit;
         });

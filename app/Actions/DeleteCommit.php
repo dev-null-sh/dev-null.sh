@@ -16,6 +16,7 @@ use App\Models\Commit;
 use App\Models\Headline;
 use App\Models\Notification;
 use App\Queries\AdminsQuery;
+use App\Queries\LiveFollowingQuery;
 use App\Services\CommitTranslations;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -23,7 +24,7 @@ use Illuminate\Support\Facades\DB;
 
 final readonly class DeleteCommit
 {
-    public function __construct(private UpdateCommitHotScores $updateCommitHotScores, private AdminsQuery $admins)
+    public function __construct(private UpdateCommitHotScores $updateCommitHotScores, private AdminsQuery $admins, private LiveFollowingQuery $liveFollowing)
     {
         //
     }
@@ -68,6 +69,11 @@ final readonly class DeleteCommit
             event(new UsersUpdated(array_filter([$commit->user_id]), UserUpdate::Commits));
             event(new UsersUpdated(array_filter([$commit->user_id]), UserUpdate::ScheduledCommits));
             event(new ProfilesUpdated([$commit->author_id]));
+
+            // The Orbit Rail shows each live author's latest commit to their followers, so it is read again for them.
+            if ($commit->status === CommitStatus::Approved) {
+                event(new UsersUpdated($this->liveFollowing->followersShowing([$commit]), UserUpdate::Live));
+            }
 
             dispatch(new EraseDeletedCommit($commit))
                 ->delay(now()->addSeconds(Commit::RESTORABLE_SECONDS))

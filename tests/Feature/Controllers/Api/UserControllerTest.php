@@ -93,7 +93,7 @@ it('shows the stream of a user who is live', function (LivePlatform $platform, s
     'twitch' => [LivePlatform::Twitch, 'https://www.twitch.tv/octocat', [
         'platform' => 'twitch',
         'url' => 'https://www.twitch.tv/octocat',
-        'thumbnail_url' => 'https://static-cdn.jtvnw.net/previews-ttv/live_user_octocat-1280x720.jpg',
+        'thumbnail_url' => 'https://static-cdn.jtvnw.net/previews-ttv/live_user_octocat-640x360.jpg',
     ]],
 ]);
 

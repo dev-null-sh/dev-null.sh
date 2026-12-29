@@ -27,13 +27,22 @@ function streamingFor(int $minutes, ?User $user = null): User
 }
 
 /**
- * @return array{url: string, thumbnail_url: string, ends_at: string}
+ * @return array{url: string, thumbnail_url: string, platform: string, embed: array<string, string|null>, ends_at: string}
  */
 function streamOf(User $user): array
 {
     return [
         'url' => 'https://www.twitch.tv/streamer',
-        'thumbnail_url' => 'https://static-cdn.jtvnw.net/previews-ttv/live_user_streamer-1280x720.jpg',
+        'thumbnail_url' => 'https://static-cdn.jtvnw.net/previews-ttv/live_user_streamer-640x360.jpg',
+        'platform' => 'twitch',
+        'embed' => [
+            'provider' => 'Twitch',
+            'kind' => 'video',
+            'src' => 'https://player.twitch.tv/?channel=streamer&parent='.parse_url(config()->string('app.url'), PHP_URL_HOST).'&autoplay=true',
+            'aspect_ratio' => '16 / 9',
+            'height' => null,
+            'poster' => null,
+        ],
         'ends_at' => (string) $user->live_ends_at?->toJSON(),
     ];
 }

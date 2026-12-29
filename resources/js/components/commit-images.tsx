@@ -1,7 +1,7 @@
-import type { MouseEvent } from 'react';
 import { useState } from 'react';
 import { useScrambledHash } from '@/hooks/use-scrambled-hash';
 import { commitPhotoUrl, openCommitPhoto } from '@/lib/commit-photo';
+import { isModifiedClick } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
 import type { Commit, CommitImage } from '@/types';
 
@@ -130,9 +130,6 @@ type CommitImagesProps =
           images: ShownImage[];
           onOpen?: (index: number) => void;
       };
-
-const isModifiedClick = (event: MouseEvent): boolean =>
-    event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
 
 export function CommitImages({
     commit,

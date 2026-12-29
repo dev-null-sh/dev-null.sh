@@ -27,5 +27,7 @@ final readonly class CreateUserMute
         event(new UsersUpdated([$user->id], UserUpdate::Notifications));
         event(new UsersUpdated([$user->id], UserUpdate::Account));
         event(new UsersUpdated([$user->id], UserUpdate::Relationships));
+        // Who is live is read again without them, so a rail showing them keeps their place but not their latest commit.
+        event(new UsersUpdated([$user->id], UserUpdate::Live));
     }
 }

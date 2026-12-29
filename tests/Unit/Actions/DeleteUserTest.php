@@ -14,6 +14,7 @@ use App\Contracts\Services\TranslationProvider;
 use App\Dto\ThreadEngagement;
 use App\Enums\OrganizationRole;
 use App\Enums\UserUpdate;
+use App\Events\ProfilesUpdated;
 use App\Events\UsersUpdated;
 use App\Exceptions\GuildModeratorRemoved;
 use App\Models\Commit;
@@ -562,4 +563,25 @@ it('erases guild reports but retains only the identity restriction against recla
     $returning = User::factory()->create(['github_id' => $user->github_id]);
     expect(fn () => resolve(CreateGuild::class)->handle($returning, 'jobs', 'Jobs', 'Hiring.', '💼', null))
         ->toThrow(GuildModeratorRemoved::class);
+});
+
+it("ends their stream wherever it still shows, as on their followers' Orbit Rails", function (bool $isLive): void {
+    $user = $isLive ? User::factory()->live()->create() : User::factory()->create();
+    Event::fake([ProfilesUpdated::class]);
+
+    resolve(DeleteUser::class)->handle($user);
+
+    expect(Event::dispatched(ProfilesUpdated::class, fn (ProfilesUpdated $event): bool => $event->changesLive && $event->profileIds === [$user->id]))
+        ->toHaveCount($isLive ? 1 : 0);
+})->with(['live' => true, 'offline' => false]);
+
+it('ends their stream from the account as it is once locked, though the one handed was read before they went live', function (): void {
+    $user = User::factory()->live()->create();
+    $stale = User::query()->findOrFail($user->id);
+    $stale->live_ends_at = null;
+    Event::fake([ProfilesUpdated::class]);
+
+    resolve(DeleteUser::class)->handle($stale);
+
+    Event::assertDispatched(ProfilesUpdated::class, fn (ProfilesUpdated $event): bool => $event->changesLive && $event->profileIds === [$user->id]);
 });

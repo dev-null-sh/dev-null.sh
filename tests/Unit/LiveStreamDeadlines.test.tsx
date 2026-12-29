@@ -16,6 +16,8 @@ type Person = { id: string; live: LiveStream | null };
 const endingIn = (url: string, milliseconds: number): LiveStream => ({
     url,
     thumbnail_url: `${url}/thumbnail.jpg`,
+    platform: 'twitch',
+    embed: null,
     ends_at: new Date(Date.now() + milliseconds).toISOString(),
 });
 

@@ -13,10 +13,10 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 final readonly class LiveFollowingController
 {
     /**
-     * A few of the people the user follows who are live right now, as the web's Live now aside shows them.
+     * A few of the people the user follows who are live right now, the ones whose streams end soonest.
      */
     public function index(#[CurrentUser] User $user, LiveFollowingQuery $live): AnonymousResourceCollection
     {
-        return UserResource::collection($live->get($user));
+        return UserResource::collection($live->get($user, limit: 3));
     }
 }

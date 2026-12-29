@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Enums\CommitStatus;
-use App\Enums\LivePlatform;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\Commit;
 use App\Models\Headline;
@@ -386,12 +385,7 @@ it('shows who to follow by default', function (string $cookie): void {
 it('leaves who to follow and live following out of the operations console, which has no aside', function (string $path): void {
     $middleware = new HandleInertiaRequests();
     $user = User::factory()->create();
-    $live = User::factory()->create([
-        'live_platform' => LivePlatform::YouTube,
-        'live_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-        'live_ends_at' => now()->addHour(),
-    ]);
-    $user->following()->attach($live);
+    $user->following()->attach(User::factory()->live()->create());
 
     $request = Request::create($path, 'GET');
     $request->setUserResolver(fn () => $user);
@@ -489,11 +483,7 @@ it('does not repeat hidden authors through sidebar recaps', function (string $re
 it('keeps the live following list of the aside for a minute, unless a partial reload asks for it', function (): void {
     $this->freezeSecond();
     $user = User::factory()->create();
-    $live = User::factory()->create([
-        'live_platform' => LivePlatform::YouTube,
-        'live_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-        'live_ends_at' => now()->addHour(),
-    ]);
+    $live = User::factory()->live(until: now()->addHour())->create();
     $user->following()->attach($live);
     $headers = [
         'X-Inertia' => 'true',

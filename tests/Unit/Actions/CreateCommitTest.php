@@ -8,6 +8,8 @@ use App\Dto\ThreadEngagement;
 use App\Enums\CommitStatus;
 use App\Enums\NotificationType;
 use App\Enums\PollDuration;
+use App\Enums\UserUpdate;
+use App\Events\UsersUpdated;
 use App\Jobs\EmbedCommit;
 use App\Jobs\ModerateCommit;
 use App\Jobs\UnfurlLink;
@@ -17,8 +19,10 @@ use App\Models\LinkPreview;
 use App\Models\Notification;
 use App\Models\User;
 use App\Services\TheAlgorithm;
+use Database\Factories\UserFactory;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
@@ -506,3 +510,22 @@ it('ignores reports when deciding whether a commit goes live', function (bool $r
         Queue::assertPushed(ModerateCommit::class);
     }
 })->with([true, false]);
+
+it('has the followers of a live author read their new latest commit on their rail again', function (bool $isLive, bool $isAdmin, bool $isReply, bool $isTold): void {
+    config(['app.admins' => ['nunomaduro']]);
+    $author = User::factory()->when($isLive, fn (UserFactory $user): UserFactory => $user->live())->create(['handle' => $isAdmin ? 'nunomaduro' : 'octocat']);
+    $followers = User::factory()->count(2)->create()->each(fn (User $follower) => $follower->following()->attach($author));
+    Event::fake([UsersUpdated::class]);
+
+    resolve(CreateCommit::class)->handle($author, 'Streaming the rewrite', parent: $isReply ? Commit::factory()->create() : null);
+
+    $told = Event::dispatched(UsersUpdated::class, fn (UsersUpdated $event): bool => $event->update === UserUpdate::Live)
+        ->flatMap(fn (array $event): array => $event[0]->userIds)->all();
+
+    expect($told)->toEqualCanonicalizing($isTold ? $followers->modelKeys() : []);
+})->with([
+    'live and approved' => [true, true, false, true],
+    'not live' => [false, true, false, false],
+    'live but pending review' => [true, false, false, false],
+    'a reply, which the rail never shows' => [true, true, true, false],
+]);

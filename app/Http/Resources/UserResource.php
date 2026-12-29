@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Dto\LiveStream;
-use App\Enums\LivePlatform;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
@@ -53,17 +52,19 @@ final class UserResource extends JsonResource
     }
 
     /**
+     * Apps play the stream on the platform, so they get no embed.
+     *
      * @return array{platform: string, url: string, thumbnail_url: string, ends_at: string}|null
      */
     private function live(): ?array
     {
         $stream = $this->liveStream();
-        $platform = $this->live_platform;
         $endsAt = $this->live_ends_at;
 
-        return $stream instanceof LiveStream && $platform instanceof LivePlatform && $endsAt instanceof CarbonInterface ? [
-            'platform' => $platform->value,
-            ...$stream->toArray(),
+        return $stream instanceof LiveStream && $endsAt instanceof CarbonInterface ? [
+            'platform' => $stream->platform->value,
+            'url' => $stream->url,
+            'thumbnail_url' => $stream->thumbnailUrl,
             'ends_at' => $endsAt->toIso8601ZuluString(),
         ] : null;
     }

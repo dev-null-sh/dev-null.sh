@@ -22,6 +22,7 @@ use App\Models\Poll;
 use App\Models\User;
 use App\Queries\AdminsQuery;
 use App\Queries\CommitBuilder;
+use App\Queries\LiveFollowingQuery;
 use App\Queries\ProfileRecipientsQuery;
 use App\Queries\TomQuery;
 use Illuminate\Support\Collection;
@@ -40,6 +41,7 @@ final readonly class UpdateCommitStatuses
         private TomQuery $tomQuery,
         private ProfileRecipientsQuery $recipients,
         private AdminsQuery $admins,
+        private LiveFollowingQuery $liveFollowing,
     ) {
         //
     }
@@ -139,8 +141,11 @@ final readonly class UpdateCommitStatuses
                     ->each(fn (User $author) => dispatch(new CheckUserLevel($author))->afterCommit());
             }
 
-            // The commits still have the status they had, so those everyone saw before or sees now are announced.
-            event(new CommitsUpdated($commits->filter(fn (Commit $commit): bool => $commit->status === CommitStatus::Approved || $status === CommitStatus::Approved), CommitUpdate::Visibility));
+            // The commits still have the status they had, so those everyone saw before or sees now are announced, and read
+            // again on the Orbit Rails showing their live authors' latest commits.
+            $shown = $commits->filter(fn (Commit $commit): bool => $commit->status === CommitStatus::Approved || $status === CommitStatus::Approved);
+            event(new CommitsUpdated($shown, CommitUpdate::Visibility));
+            event(new UsersUpdated($this->liveFollowing->followersShowing($shown), UserUpdate::Live));
 
             $authors = $commits->pluck('user_id')->filter()->values()->all();
             event(new UsersUpdated($authors, UserUpdate::Commits));

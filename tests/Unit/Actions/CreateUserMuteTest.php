@@ -3,8 +3,11 @@
 declare(strict_types=1);
 
 use App\Actions\CreateUserMute;
+use App\Enums\UserUpdate;
+use App\Events\UsersUpdated;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 
 it('may mute a user without telling them or touching follows', function (): void {
     $user = User::factory()->create();
@@ -63,4 +66,15 @@ it('is idempotent', function (): void {
     $action->handle($user, $muted);
 
     expect($user->muting()->count())->toBeOne();
+});
+
+it('has the user read who they follow is live again, so a muted live person no longer shows their latest commit on their rail', function (): void {
+    Event::fake([UsersUpdated::class]);
+    $user = User::factory()->create();
+    $muted = User::factory()->live()->create();
+    $user->following()->attach($muted);
+
+    resolve(CreateUserMute::class)->handle($user, $muted);
+
+    Event::assertDispatched(UsersUpdated::class, fn (UsersUpdated $event): bool => $event->update === UserUpdate::Live && $event->userIds === [$user->id]);
 });

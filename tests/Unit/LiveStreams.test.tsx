@@ -11,6 +11,8 @@ import { fakeConnection } from './FakeRealtime';
 const stream = (url: string): LiveStream => ({
     url,
     thumbnail_url: 'thumbnail',
+    platform: 'twitch',
+    embed: null,
     ends_at: new Date(Date.now() + 3_600_000).toISOString(),
 });
 const reads: string[][] = [];
