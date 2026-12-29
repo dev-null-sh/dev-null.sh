@@ -11,6 +11,7 @@ use App\Models\Guild;
 use App\Models\Poll;
 use App\Models\User;
 use App\Services\CommitBodies;
+use App\Services\FeedBodies;
 use App\Services\Mentions;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
@@ -92,6 +93,10 @@ final class CommitResource extends JsonResource
         $shown = [
             ...$commit,
             ...resolve(CommitBodies::class)->segments($this->body),
+            'feed_segments' => resolve(FeedBodies::class)->segments(
+                $this->body,
+                $this->relationLoaded('images') ? $this->images->all() : null,
+            ),
             'mentions' => resolve(Mentions::class)->positions($this->body, $this->organization_mentions ?? [], $this->mentions ?? []),
             'status' => $this->status,
             'is_pinned' => $this->author?->user?->pinned_commit_id === $this->id,

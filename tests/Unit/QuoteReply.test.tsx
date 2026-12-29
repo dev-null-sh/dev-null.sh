@@ -109,6 +109,7 @@ test('shows cached translations to guests while leaving other replies in their o
                 translated: {
                     body_segments: [{ type: 'text', text: 'Good morning' }],
                     preview_segments: null,
+                    feed_segments: null,
                 },
             },
         }),
@@ -142,6 +143,7 @@ test('keeps cached translations hidden until requested when automatic translatio
                             },
                         ],
                         preview_segments: null,
+                        feed_segments: null,
                     },
                 },
             }),

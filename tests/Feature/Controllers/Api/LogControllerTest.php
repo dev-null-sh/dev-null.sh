@@ -82,6 +82,7 @@ it('lists the latest commits of everyone, newest first', function (): void {
         ],
         'body_segments' => [['type' => 'text', 'text' => 'It was DNS.']],
         'preview_segments' => null,
+        'feed_segments' => null,
         'mentions' => [],
         'status' => 'approved',
         'is_pinned' => false,

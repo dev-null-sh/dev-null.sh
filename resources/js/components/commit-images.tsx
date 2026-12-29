@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { useState } from 'react';
 import { useScrambledHash } from '@/hooks/use-scrambled-hash';
 import { commitPhotoUrl, openCommitPhoto } from '@/lib/commit-photo';
@@ -75,7 +75,7 @@ function CommitImageLoading({ hash }: { hash: string }) {
     );
 }
 
-function CommitImageThumbnail({
+export function CommitImageThumbnail({
     image,
     alt,
     className,
@@ -123,26 +123,164 @@ function CommitImageThumbnail({
 /**
  * A commit's images open in its photo viewer. Other images, like a message's, open wherever `onOpen` shows them.
  */
-type CommitImagesProps =
+type CommitImagesProps = {
+    /** 1-based attachment positions already shown inline in the body. */
+    omit?: ReadonlySet<number>;
+    /**
+     * In a folded feed, the first image keeps the post readable and the rest wait as small footnotes until it unfolds.
+     */
+    compact?: boolean;
+    /** Whether compact mode keeps its first image large, or the feed already shows that image in place. */
+    lead?: boolean;
+} & (
     | { commit: Commit; images?: never; onOpen?: never }
     | {
           commit?: never;
           images: ShownImage[];
           onOpen?: (index: number) => void;
-      };
+      }
+);
 
 const isModifiedClick = (event: MouseEvent): boolean =>
     event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+
+function CommitImageLink({
+    commit,
+    onOpen,
+    image,
+    index,
+    className,
+    children,
+}: {
+    commit?: Commit;
+    onOpen?: (index: number) => void;
+    image: ShownImage;
+    index: number;
+    className: string;
+    children: ReactNode;
+}) {
+    if (commit) {
+        return (
+            <a
+                href={commitPhotoUrl(commit, index)}
+                onClick={(event) => {
+                    event.stopPropagation();
+
+                    if (isModifiedClick(event)) {
+                        return;
+                    }
+
+                    event.preventDefault();
+                    openCommitPhoto(commit, index);
+                }}
+                className={className}
+            >
+                {children}
+            </a>
+        );
+    }
+
+    if (onOpen) {
+        return (
+            <a
+                href={image.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(event) => {
+                    if (isModifiedClick(event)) {
+                        return;
+                    }
+
+                    event.preventDefault();
+                    onOpen(index);
+                }}
+                className={className}
+            >
+                {children}
+            </a>
+        );
+    }
+
+    return <div className={className}>{children}</div>;
+}
 
 export function CommitImages({
     commit,
     images: draftImages,
     onOpen,
+    omit,
+    compact = false,
+    lead = true,
 }: CommitImagesProps) {
-    const images = commit ? (commit.images ?? []) : draftImages;
+    const all = commit ? (commit.images ?? []) : (draftImages ?? []);
+    const images = all
+        .map((image, index) => ({ image, index }))
+        .filter(({ index }) => !omit?.has(index + 1));
 
     if (images.length === 0) {
         return null;
+    }
+
+    if (compact) {
+        const first = lead ? images[0] : undefined;
+        const footnotes = lead ? images.slice(1) : images;
+
+        return (
+            <div
+                className="@container mt-3 space-y-1"
+                data-test="commit-images"
+                data-compact-image-grid
+            >
+                {first && (
+                    <CommitImageLink
+                        commit={commit}
+                        onOpen={onOpen}
+                        image={first.image}
+                        index={first.index}
+                        className="relative block overflow-hidden rounded-lg border bg-muted"
+                    >
+                        <CommitImageThumbnail
+                            image={first.image}
+                            isSingle
+                            alt={commitImageAlt(
+                                first.image,
+                                first.index,
+                                all.length,
+                            )}
+                            className="mx-auto max-h-[max(16rem,calc(100cqw*360/530))] w-auto max-w-full object-contain"
+                        />
+                    </CommitImageLink>
+                )}
+                {footnotes.length > 0 && (
+                    <div
+                        className="flex flex-wrap gap-1"
+                        data-test="commit-image-footnotes"
+                    >
+                        {footnotes.map(({ image, index }) => (
+                            <CommitImageLink
+                                key={image.id}
+                                commit={commit}
+                                onOpen={onOpen}
+                                image={image}
+                                index={index}
+                                className="relative block size-20 shrink-0 overflow-hidden rounded-md border bg-muted"
+                            >
+                                <CommitImageThumbnail
+                                    image={image}
+                                    isSingle={false}
+                                    alt={commitImageAlt(
+                                        image,
+                                        index,
+                                        all.length,
+                                    )}
+                                    className="size-full object-cover"
+                                />
+                            </CommitImageLink>
+                        ))}
+                    </div>
+                )}
+            </div>
+        );
     }
 
     const hasMultipleImages = images.length > 1;
@@ -160,64 +298,35 @@ export function CommitImages({
                 data-test="commit-images"
                 data-image-grid={hasMultipleImages || undefined}
             >
-                {images.map((image, index) => {
+                {images.map(({ image, index }, position) => {
                     const className = cn('relative block min-h-0 bg-muted', {
-                        'row-span-2': images.length === 3 && index === 0,
+                        'row-span-2': images.length === 3 && position === 0,
                     });
-                    const thumbnail = (
-                        <CommitImageThumbnail
+
+                    return (
+                        <CommitImageLink
+                            key={image.id}
+                            commit={commit}
+                            onOpen={onOpen}
                             image={image}
-                            isSingle={!hasMultipleImages}
-                            alt={commitImageAlt(image, index, images.length)}
-                            className={cn(
-                                'w-full',
-                                hasMultipleImages
-                                    ? cn('h-full', gridImageObjectFit(image))
-                                    : 'max-h-[max(32rem,calc(100cqw*512/530))] object-contain',
-                            )}
-                        />
-                    );
-
-                    return commit ? (
-                        <a
-                            key={image.id}
-                            href={commitPhotoUrl(commit, index)}
-                            onClick={(event) => {
-                                event.stopPropagation();
-
-                                if (isModifiedClick(event)) {
-                                    return;
-                                }
-
-                                event.preventDefault();
-                                openCommitPhoto(commit, index);
-                            }}
+                            index={index}
                             className={className}
                         >
-                            {thumbnail}
-                        </a>
-                    ) : onOpen ? (
-                        <a
-                            key={image.id}
-                            href={image.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(event) => {
-                                if (isModifiedClick(event)) {
-                                    return;
-                                }
-
-                                event.preventDefault();
-                                onOpen(index);
-                            }}
-                            className={className}
-                        >
-                            {thumbnail}
-                        </a>
-                    ) : (
-                        <div key={image.id} className={className}>
-                            {thumbnail}
-                        </div>
+                            <CommitImageThumbnail
+                                image={image}
+                                isSingle={!hasMultipleImages}
+                                alt={commitImageAlt(image, index, all.length)}
+                                className={cn(
+                                    'w-full',
+                                    hasMultipleImages
+                                        ? cn(
+                                              'h-full',
+                                              gridImageObjectFit(image),
+                                          )
+                                        : 'max-h-[max(32rem,calc(100cqw*512/530))] object-contain',
+                                )}
+                            />
+                        </CommitImageLink>
                     );
                 })}
             </div>

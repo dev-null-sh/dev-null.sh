@@ -34,7 +34,7 @@ final class ScheduledCommitResource extends JsonResource
             'id' => $this->id,
             'author' => $this->author === null ? null : ProfileResource::make($this->author)->resolve($request),
             ...($this->submitted_at === null && $this->body !== null
-                ? ['body' => $this->body, ...resolve(CommitBodies::class)->segments($this->body)]
+                ? ['body' => $this->body, ...resolve(CommitBodies::class)->plainSegments($this->body)]
                 : ['body' => null, 'body_segments' => [], 'preview_segments' => null]),
             'poll_options' => $this->poll['options'] ?? null,
             'image_count' => count($this->images ?? []),

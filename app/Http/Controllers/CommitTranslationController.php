@@ -21,6 +21,12 @@ final readonly class CommitTranslationController
      */
     public function show(ShowCommitTranslationRequest $request, Commit $commit, CommitTranslations $translations): JsonResponse
     {
+        if ($commit->imagesAreVisibleTo($request->user())) {
+            $commit->loadMissing('images');
+        } else {
+            $commit->unsetRelation('images');
+        }
+
         return response()->json(ShownGuildMentions::of(['translation' => $translations->display($commit, $request->string('language')->value(), includePending: true)], $request->user()))
             ->header('Cache-Control', 'no-store, private');
     }
@@ -38,6 +44,12 @@ final readonly class CommitTranslationController
 
             return response()->json(['message' => $message], 503)
                 ->header('Cache-Control', 'no-store, private');
+        }
+
+        if ($commit->imagesAreVisibleTo($request->user())) {
+            $commit->loadMissing('images');
+        } else {
+            $commit->unsetRelation('images');
         }
 
         return response()->json(ShownGuildMentions::of(['translation' => $translations->display($commit, $request->string('language')->value(), includePending: true)], $request->user()))

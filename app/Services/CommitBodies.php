@@ -8,23 +8,40 @@ use App\Models\Commit;
 use Illuminate\Container\Attributes\Scoped;
 
 /**
- * Scoped, like the CodeSpans it relies on, so that a page of commits shares one.
+ * Scoped, like the CodeSpans and ImageReferences it relies on, so that a page of commits shares one of each.
  */
 #[Scoped]
 final readonly class CommitBodies
 {
-    public function __construct(private CodeSpans $codeSpans)
+    public function __construct(private CodeSpans $codeSpans, private ImageReferences $imageReferences)
     {
         //
     }
 
     /**
-     * The body split into prose, inline code and highlighted code blocks, for rendering, and so is its excerpt when it
-     * is too long to show whole in a list.
+     * The body split into prose, inline code, highlighted code blocks and references to attached images, plus the
+     * text-only excerpt a list folds a long body to. Image references do not count towards that excerpt: only the
+     * words a list actually shows are measured.
      *
-     * @return array{body_segments: list<array<string, string|null>>, preview_segments: list<array<string, string|null>>|null}
+     * @return array{body_segments: list<array<string, mixed>>, preview_segments: list<array<string, mixed>>|null}
      */
     public function segments(string $body): array
+    {
+        $excerpt = $this->excerpt($this->imageReferences->withoutReferences($body));
+
+        return [
+            'body_segments' => $this->imageReferences->highlight($body),
+            'preview_segments' => $excerpt === null ? null : $this->withoutImages($this->imageReferences->highlight($excerpt)),
+        ];
+    }
+
+    /**
+     * The split used before a draft has images to reference, as in scheduled commits: code is highlighted, but a
+     * written reference stays as its author typed it until the attachment exists.
+     *
+     * @return array{body_segments: list<array<string, mixed>>, preview_segments: list<array<string, mixed>>|null}
+     */
+    public function plainSegments(string $body): array
     {
         $excerpt = $this->excerpt($body);
 
@@ -67,6 +84,10 @@ final readonly class CommitBodies
         if (! str_contains($body, '`')) {
             $excerpt = mb_rtrim($this->cutProse($body, $limit, true));
 
+            if ($this->endsInShortTail($body, $excerpt)) {
+                return null;
+            }
+
             return $excerpt.'…';
         }
 
@@ -97,6 +118,33 @@ final readonly class CommitBodies
 
         // There is always more after the excerpt. After a code block, the ellipsis goes on a line of its own.
         return str_ends_with($excerpt, '```') ? $excerpt."\n…" : $excerpt.'…';
+    }
+
+    /**
+     * A cut at a word boundary that leaves only a short suffix of the final line does not save a line in the feed: the
+     * “Show more” it adds is taller than the text it hides, so the whole body reads better. Hard cuts inside a long
+     * word and anything past a line break still fold.
+     */
+    private function endsInShortTail(string $body, string $excerpt): bool
+    {
+        if (! str_starts_with($body, $excerpt)) {
+            return false;
+        }
+
+        $tail = mb_substr($body, mb_strlen($excerpt));
+
+        return preg_match('/^\s/u', $tail) === 1
+            && ! str_contains($tail, "\n")
+            && mb_strlen($tail) <= Commit::PREVIEW_TAIL_LENGTH;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $segments
+     * @return list<array<string, mixed>>
+     */
+    private function withoutImages(array $segments): array
+    {
+        return array_values(array_filter($segments, static fn (array $segment): bool => $segment['type'] !== 'image'));
     }
 
     /**

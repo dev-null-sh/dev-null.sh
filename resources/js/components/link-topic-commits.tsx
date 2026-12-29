@@ -2,7 +2,7 @@ import { Link } from '@inertiajs/react';
 import type { InertiaLinkProps } from '@inertiajs/react';
 import { CornerDownRight } from 'lucide-react';
 import type { CSSProperties } from 'react';
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import CommitController from '@/actions/App/Http/Controllers/CommitController';
 import { AuthorAvatar } from '@/components/author-avatar';
 import { FoldedCommitBody } from '@/components/commit-body';
@@ -31,6 +31,8 @@ import { TimestampTooltip } from '@/components/timestamp-tooltip';
 import { UserPreview } from '@/components/user-preview';
 import { useIsCommitDeleted } from '@/hooks/use-deleted-resources';
 import { useNow } from '@/hooks/use-now';
+import { openCommitPhoto } from '@/lib/commit-photo';
+import { referencedImageIndexes } from '@/lib/image-references';
 import { formatCount } from '@/lib/numbers';
 import {
     cn,
@@ -96,6 +98,7 @@ function LinkTopicCommit({
 }) {
     const now = useNow();
     const thread = useThread(commit);
+    const [isBodyUnfolded, setIsBodyUnfolded] = useState(false);
     const { bodyRef, ...translation } = useCommitTranslation(commit);
     const wasDeleted = useIsCommitDeleted(commit.id);
     const nodeRef = useGraphNode({
@@ -237,12 +240,27 @@ function LinkTopicCommit({
                             guildMentions={translation.guildMentions}
                             mentions={commit.mentions}
                             organizationMentions={commit.organization_mentions}
-                            previewSegments={translation.previewSegments}
+                            previewSegments={
+                                translation.feedSegments ??
+                                translation.previewSegments
+                            }
+                            images={commit.images}
+                            onImageOpen={(index) =>
+                                openCommitPhoto(commit, index)
+                            }
+                            onUnfoldChange={setIsBodyUnfolded}
                             className="mt-0.5 text-[15px]"
                         />
                     </div>
                     {translation.notice}
-                    <CommitImages commit={commit} />
+                    <CommitImages
+                        commit={commit}
+                        omit={referencedImageIndexes(
+                            isBodyUnfolded
+                                ? translation.segments
+                                : translation.shownSegments,
+                        )}
+                    />
                     {commit.poll && (
                         <CommitPoll
                             key={`${commit.poll.id}-${commit.poll.has_voted}-${commit.poll.total_votes}`}

@@ -2,6 +2,8 @@ import { usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { CertificateText } from '@/components/certificate-text';
 import { CodeBlock } from '@/components/code-block';
+import { BodyImage } from '@/components/commit-body-image';
+import type { ShownImage } from '@/components/commit-images';
 import { LinkifiedText } from '@/components/linkified-text';
 import { bodyBlocks } from '@/lib/code';
 import { emojify } from '@/lib/emoji';
@@ -14,6 +16,8 @@ export function CommitBody({
     mentions,
     organizationMentions = null,
     guildMentions,
+    images = [],
+    onImageOpen,
     className,
     isStatic = false,
     linksEveryMention = true,
@@ -22,6 +26,8 @@ export function CommitBody({
     mentions: Commit['mentions'];
     organizationMentions?: Commit['organization_mentions'];
     guildMentions?: GuildMentions;
+    images?: ShownImage[];
+    onImageOpen?: (index: number) => void;
     className?: string;
     isStatic?: boolean;
     /**
@@ -48,6 +54,8 @@ export function CommitBody({
                             mentions={mentions}
                             organizationMentions={organizationMentions}
                             guildMentions={guildMentions}
+                            images={images}
+                            onImageOpen={onImageOpen}
                             isStatic={isStatic}
                             linksEveryMention={linksEveryMention}
                         />
@@ -59,6 +67,8 @@ export function CommitBody({
                         mentions={mentions}
                         organizationMentions={organizationMentions}
                         guildMentions={guildMentions}
+                        images={images}
+                        onImageOpen={onImageOpen}
                         isStatic={isStatic}
                         linksEveryMention={linksEveryMention}
                     />
@@ -73,6 +83,8 @@ export function BodySegments({
     mentions,
     organizationMentions = null,
     guildMentions,
+    images = [],
+    onImageOpen,
     isStatic = false,
     linksEveryMention = true,
 }: {
@@ -80,6 +92,8 @@ export function BodySegments({
     mentions: Commit['mentions'];
     organizationMentions?: Commit['organization_mentions'];
     guildMentions?: GuildMentions;
+    images?: ShownImage[];
+    onImageOpen?: (index: number) => void;
     isStatic?: boolean;
     linksEveryMention?: boolean;
 }) {
@@ -111,6 +125,16 @@ export function BodySegments({
                                 <CertificateText text={segment.code} />
                             </code>
                         );
+                    case 'image':
+                        return (
+                            <BodyImage
+                                key={index}
+                                segment={segment}
+                                image={images[segment.index - 1]}
+                                onImageOpen={onImageOpen}
+                                pasteisMode={Boolean(auth.pasteis)}
+                            />
+                        );
                     case 'block':
                         return (
                             <CodeBlock
@@ -129,7 +153,8 @@ export function BodySegments({
 }
 
 /**
- * A body too long to show whole in a list comes with its first lines as a preview, unfolded on demand.
+ * A body too long to show whole in a list comes with its first lines as a preview, unfolded on demand. A caller that
+ * already shows the rest elsewhere, such as a feed's image footnotes, can keep the preview without the control.
  */
 export function FoldedCommitBody({
     segments,
@@ -137,25 +162,35 @@ export function FoldedCommitBody({
     mentions,
     organizationMentions = null,
     guildMentions,
+    images = [],
+    onImageOpen,
     className,
+    canUnfold = true,
+    onUnfoldChange,
 }: {
     segments: BodySegment[];
     previewSegments: BodySegment[] | null;
     mentions: Commit['mentions'];
     organizationMentions?: Commit['organization_mentions'];
     guildMentions?: GuildMentions;
+    images?: ShownImage[];
+    onImageOpen?: (index: number) => void;
     className?: string;
+    canUnfold?: boolean;
+    onUnfoldChange?: (isUnfolded: boolean) => void;
 }) {
     const [isUnfolded, setIsUnfolded] = useState(false);
     const bodyRef = useRef<HTMLDivElement>(null);
 
-    if (previewSegments === null) {
+    if (!previewSegments || sameSegments(previewSegments, segments)) {
         return (
             <CommitBody
                 segments={segments}
                 mentions={mentions}
                 organizationMentions={organizationMentions}
                 guildMentions={guildMentions}
+                images={images}
+                onImageOpen={onImageOpen}
                 className={className}
             />
         );
@@ -167,6 +202,7 @@ export function FoldedCommitBody({
         const card = button.closest<HTMLElement>('[data-reply], [data-commit]');
 
         setIsUnfolded(true);
+        onUnfoldChange?.(true);
 
         if (card?.matches('[data-commit]')) {
             card.focus({ preventScroll: true });
@@ -188,9 +224,11 @@ export function FoldedCommitBody({
                 mentions={mentions}
                 organizationMentions={organizationMentions}
                 guildMentions={guildMentions}
+                images={images}
+                onImageOpen={onImageOpen}
                 className={className}
             />
-            {!isUnfolded && (
+            {!isUnfolded && canUnfold && (
                 <button
                     type="button"
                     onClick={(event) => unfold(event.currentTarget)}
@@ -202,6 +240,82 @@ export function FoldedCommitBody({
             )}
         </div>
     );
+}
+
+/** A preview that already carries every segment must not offer a “Show more” that reveals nothing. */
+function sameSegments(preview: BodySegment[], full: BodySegment[]): boolean {
+    if (preview.length !== full.length) {
+        return false;
+    }
+
+    for (const [index, segment] of preview.entries()) {
+        const other = full[index];
+
+        if (other === undefined || !sameSegment(segment, other)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function sameSegment(preview: BodySegment, full: BodySegment): boolean {
+    if (preview.type !== full.type) {
+        return false;
+    }
+
+    if (preview.type === 'text') {
+        return full.type === 'text' && preview.text === full.text;
+    }
+
+    if (preview.type === 'code') {
+        return full.type === 'code' && preview.code === full.code;
+    }
+
+    if (preview.type === 'image') {
+        return (
+            full.type === 'image' &&
+            preview.index === full.index &&
+            preview.alt === full.alt &&
+            preview.visibleHeight === full.visibleHeight
+        );
+    }
+
+    return (
+        full.type === 'block' &&
+        preview.language === full.language &&
+        preview.filename === full.filename &&
+        preview.html === full.html &&
+        preview.fullHtml === full.fullHtml
+    );
+}
+
+/** Image references and their alt descriptions are not prose, so leaving only more images does not merit a control. */
+export function hasHiddenProse(
+    preview: BodySegment[],
+    full: BodySegment[],
+): boolean {
+    return visibleProse(preview) !== visibleProse(full);
+}
+
+function visibleProse(segments: BodySegment[]): string {
+    return segments
+        .flatMap((segment) => {
+            if (segment.type === 'image') {
+                return [];
+            }
+
+            if (segment.type === 'text') {
+                return [segment.text];
+            }
+
+            if (segment.type === 'code') {
+                return [segment.code];
+            }
+
+            return [segment.html];
+        })
+        .join('\u0000');
 }
 
 /**
@@ -231,6 +345,14 @@ function withFullBlocks(
         previous.fullHtml !== previous.html
         ? preview.slice(0, -1)
         : preview;
+}
+
+/**
+ * Excerpts are clamped previews with no room for inline pictures, and the grid beside one shows every image, so an
+ * image reference would only surface as its raw markdown. Drop it the same way a folded preview does.
+ */
+function withoutImages(segments: BodySegment[]): BodySegment[] {
+    return segments.filter((segment) => segment.type !== 'image');
 }
 
 export function CommitBodyExcerpt({
@@ -272,7 +394,7 @@ export function CommitBodyExcerpt({
             )}
         >
             <CommitBody
-                segments={previewSegments ?? segments}
+                segments={withoutImages(previewSegments ?? segments)}
                 mentions={null}
                 className="flow-root text-[15px]"
                 isStatic

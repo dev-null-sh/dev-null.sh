@@ -70,6 +70,20 @@ it('schedules a commit only the user sees until it is submitted', function (): v
         ->and(Commit::query()->count())->toBe(0);
 });
 
+it('keeps image references as text in a scheduled draft, until images exist to attach', function (): void {
+    ScheduledCommit::factory()->for($this->user)->create([
+        'scheduled_at' => now()->addHour(),
+        'body' => 'Look !(1)[the build] and `!(2)[code]`',
+    ]);
+
+    signedApiRequest($this->keyPair, 'GET', route('api-scheduled-commit.index'))
+        ->assertOk()
+        ->assertJsonPath('data.0.body_segments', [
+            ['type' => 'text', 'text' => 'Look !(1)[the build] and '],
+            ['type' => 'code', 'code' => '!(2)[code]'],
+        ]);
+});
+
 it('schedules a poll that opens with its commit at the due time', function (): void {
     signedApiRequest($this->keyPair, 'POST', route('api-scheduled-commit.store'), [
         'body' => 'Tabs or spaces?',
