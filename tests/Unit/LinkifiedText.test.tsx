@@ -14,6 +14,7 @@ import {
     typedGuildHandles,
     typedLinks,
 } from '../../resources/js/components/linkified-text';
+import { TooltipProvider } from '../../resources/js/components/ui/tooltip';
 import { WordmarkText } from '../../resources/js/components/wordmark-text';
 import { bodySegments } from '../../resources/js/lib/code';
 import { bodyCharacterCount } from '../../resources/js/lib/commit';
@@ -106,22 +107,91 @@ function renderPage(
     );
 }
 
+test('labels each flag in commit prose, including flags from shortcodes', () => {
+    const markup = renderPage(
+        <TooltipProvider>
+            <CommitBody
+                segments={bodySegments(
+                    '🇦🇹🇩🇪 :us: 🇨🇩 🇦 🇿🇿 🚀 `🇺🇸` https://example.com/🇺🇸',
+                )}
+                mentions={null}
+            />
+        </TooltipProvider>,
+    );
+
+    assert.deepEqual(
+        [
+            ...markup.matchAll(
+                /<span role="img" aria-label="([^"]+)"[^>]*>([^<]+)<\/span>/g,
+            ),
+        ].map(([, name, flag]) => [flag, name]),
+        [
+            ['🇦🇹', 'Austria'],
+            ['🇩🇪', 'Germany'],
+            ['🇺🇸', 'United States'],
+            ['🇨🇩', 'Congo-Kinshasa'],
+        ],
+    );
+    assert.doesNotMatch(markup, /<span[^>]*\btabindex=/i);
+    assert.match(markup, / 🇦 🇿🇿 🚀 <code[^>]*>🇺🇸<\/code>/);
+    assert.match(markup, /href="https:\/\/example.com\/🇺🇸"/);
+});
+
+test('keeps Pastéis mode and escaped words working next to flags', () => {
+    const content = (
+        <TooltipProvider>
+            <CommitBody
+                segments={bodySegments(
+                    '🇦🇹pastel🇩🇪pastéis 🇺🇸\\pastel `pastel` /dev/null color(#ff0000) https://example.com/pastel',
+                )}
+                mentions={null}
+            />
+        </TooltipProvider>
+    );
+    const enabled = renderPage(content, {
+        auth: { user: null, pasteis: { remaining: 1, day: '2026-11-18' } },
+    });
+    const disabled = renderPage(content);
+    const pastelIcon =
+        /<img[^>]*src="\/pastel-de-nata\.svg"[^>]*alt="([^"]+)"[^>]*>/g;
+
+    assert.deepEqual(
+        [...enabled.matchAll(pastelIcon)].map(([, word]) => word),
+        ['pastel', 'pastéis'],
+    );
+    assert.match(enabled, /🇺🇸<\/span>pastel <code[^>]*>pastel<\/code>/);
+    assert.doesNotMatch(disabled, pastelIcon);
+    assert.match(disabled, /🇦🇹<\/span>pastel.*🇩🇪<\/span>pastéis/);
+
+    for (const markup of [enabled, disabled]) {
+        assert.match(markup, /aria-label="Austria"/);
+        assert.match(markup, /aria-label="Germany"/);
+        assert.match(markup, /aria-label="United States"/);
+        assert.match(markup, /title="\/dev\/null"/);
+        assert.match(markup, /data-test="color"/);
+        assert.match(markup, /background-color:#ff0000/);
+        assert.match(markup, /href="https:\/\/example.com\/pastel"/);
+    }
+});
+
 test('renders loaded guild badges on the first paint without a shared catalogue', () => {
     const content = (
-        <CommitBody
-            segments={bodySegments(
-                'Hiring #JoBs, exploring #rust. `#jobs` https://example.com/#jobs',
-            )}
-            mentions={null}
-            guildMentions={{
-                jobs: {
-                    handle: 'jobs',
-                    name: 'Job Board',
-                    emoji: '💼',
-                    icon_url: null,
-                },
-            }}
-        />
+        <TooltipProvider>
+            <CommitBody
+                segments={bodySegments(
+                    '🇦🇹 Hiring #JoBs, exploring #rust. `#jobs` https://example.com/#jobs',
+                )}
+                mentions={null}
+                guildMentions={{
+                    jobs: {
+                        handle: 'jobs',
+                        name: 'Job Board',
+                        emoji: '💼',
+                        icon_url: null,
+                    },
+                }}
+            />
+        </TooltipProvider>
     );
     const auth = { user: { id: 'viewer' }, pasteis: null };
     const markup = renderPage(content, {
@@ -130,6 +200,7 @@ test('renders loaded guild badges on the first paint without a shared catalogue'
     });
 
     assert.equal((markup.match(/href="\/guilds\/jobs"/g) ?? []).length, 1);
+    assert.match(markup, /role="img" aria-label="Austria"/);
     assert.match(markup, /aria-label="Job Board, #JoBs guild"/);
     assert.match(markup, /href="\/search\?q=%23rust"/);
     assert.match(markup, /<code[^>]*>#jobs<\/code>/);
@@ -137,6 +208,7 @@ test('renders loaded guild badges on the first paint without a shared catalogue'
 
     const ordinary = renderPage(content, { auth, guildsEnabled: false });
     assert.doesNotMatch(ordinary, /\/guilds\//);
+    assert.match(ordinary, /role="img" aria-label="Austria"/);
     assert.match(ordinary, /Job Board/);
     assert.match(ordinary, /data-test="guild-mention"/);
 });
