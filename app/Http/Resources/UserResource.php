@@ -53,7 +53,7 @@ final class UserResource extends JsonResource
     }
 
     /**
-     * @return array{platform: string, url: string, thumbnail_url: string, ends_at: string}|null
+     * @return array{platform: string, url: string, thumbnail_url: string, embed_url: string|null, ends_at: string}|null
      */
     private function live(): ?array
     {
