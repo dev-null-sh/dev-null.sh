@@ -31,6 +31,7 @@
         "tempest/highlight": "^2.30.0"
     },
     "require-dev": {
+        "baer-software/larabeacon": "^3.6.1",
         "driftingly/rector-laravel": "^2.7.3",
         "fakerphp/faker": "^1.24.1",
         "larastan/larastan": "^3.16.0",
