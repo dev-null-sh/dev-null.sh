@@ -44,6 +44,7 @@ it('rejects truncated and non-canonical key blobs', function (string $blob): voi
     'truncated' => "\x00\x00",
     'trailing data' => fn (): string => SshPublicKey::fromOpenSsh(sshFixture('ed25519.pub'))->blob.'x',
     'not a curve point' => fn (): string => Strings::packSSH2('ss', 'ssh-ed25519', str_repeat("\xff", 32)),
+    'empty rsa modulus' => fn (): string => Strings::packSSH2('sss', 'ssh-rsa', "\x01\x00\x01", ''),
 ]);
 
 it('rejects unsupported key types', function (): void {
@@ -60,7 +61,6 @@ it('rejects small rsa keys', function (string $modulus): void {
         ->toThrow(InvalidArgumentException::class, 'RSA keys must be at least 2048 bits.');
 })->with([
     '1024 bits' => "\x00".str_repeat("\xff", 128),
-    'empty' => '',
 ]);
 
 it('rejects signatures made with another algorithm', function (): void {

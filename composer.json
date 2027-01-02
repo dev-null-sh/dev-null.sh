@@ -24,10 +24,10 @@
         "league/flysystem-aws-s3-v3": "^3.35.3",
         "minishlink/web-push": "^11.0.1",
         "nunomaduro/essentials": "^1.2.0",
-        "phpseclib/phpseclib": "^4.0.4",
+        "phpseclib/phpseclib": "^4.0.5",
         "pusher/pusher-php-server": "^7.3",
         "resend/resend-php": "^1.20",
-        "symfony/html-sanitizer": "^8.2.1",
+        "symfony/html-sanitizer": "^8.2.3",
         "tempest/highlight": "^2.30.0"
     },
     "require-dev": {
